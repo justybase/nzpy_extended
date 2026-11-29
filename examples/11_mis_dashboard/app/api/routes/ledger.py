@@ -76,6 +76,7 @@ async def ledger_export(
     status: str | None = Query(default=None),
     as_of: str | None = Query(default=None),
     attribution: str = Query(default="historical"),
+    layout: str = Query(default="report", pattern="^(report|simple)$"),
     ledger_service: LedgerService = Depends(get_ledger_service),
     temporal_service: TemporalMISService = Depends(get_temporal_service),
     export_service: ExportService = Depends(get_export_service),
@@ -109,10 +110,19 @@ async def ledger_export(
         ["Generated", dt.datetime.now().isoformat(timespec="seconds")],
         ["Data source", "cached ordinary MIS_* tables (ETL-versioned)"],
     ]
-    path = await export_service.write_workbook_async(
-        fmt, sheet_name, result["columns"], result["rows"], meta_lines
-    )
-    filename = f"ledger_{period}_{dt.datetime.now():%Y%m%d}.{fmt}"
+    subtitle = (f"Period {from_ or 'start'} – {to or 'end'}   ·   "
+                f"{len(result['rows']):,} rows")
+    if layout == "report":
+        path = await export_service.write_table_workbook_async(
+            fmt, sheet_name, result["columns"], result["rows"], meta_lines,
+            layout=layout, title="Sales ledger", subtitle=subtitle,
+            freeze_columns=2)
+    else:
+        path = await export_service.write_workbook_async(
+            fmt, sheet_name, result["columns"], result["rows"], meta_lines
+        )
+    suffix = "" if layout == "simple" else "_report"
+    filename = f"ledger_{period}_{dt.datetime.now():%Y%m%d}{suffix}.{fmt}"
     return FileResponse(
         path,
         media_type=MEDIA_TYPES[fmt],

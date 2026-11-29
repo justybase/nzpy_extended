@@ -27,12 +27,14 @@ async def export_report(
     dim: str | None = Query(default=None),
     as_of: str | None = Query(default=None),
     attribution: str = Query(default="historical"),
+    layout: str = Query(default="simple", pattern="^(report|simple)$"),
     export_service: ExportService = Depends(get_export_service),
     user: SessionUser = Depends(get_current_user),
 ) -> FileResponse:
     try:
-        result = await export_service.export_report(report_id, kind, fmt, from_, to,
-                                                    dim, user, as_of, attribution)
+        result = await export_service.export_report(
+            report_id, kind, fmt, from_, to, dim, user, as_of, attribution,
+            layout=layout)
     except reporting.UnknownReport:
         raise HTTPException(404, f"Unknown report: {report_id}") from None
     except reporting.DataNotReady as exc:

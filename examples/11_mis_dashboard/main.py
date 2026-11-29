@@ -44,6 +44,7 @@ from app.services.auth_service import AuthService
 from app.services.cache_coordinator import CacheCoordinator
 from app.services.export_service import ExportService
 from app.services.fake_ldap import FakeLDAPService
+from app.services.flat_preferences import FlatPreferenceService
 from app.services.ledger_service import LedgerService
 from app.services.people_service import PeopleService
 from app.services.report_service import ReportService
@@ -71,7 +72,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             list(settings.table_names),
             ttl_seconds=settings.cache_ttl_tables,
             lazy_table_names={"MIS_FACT_PERFORMANCE_SNAPSHOT"},
-            sqlite_path=settings.cache_sqlite_path,
+            disk_path=settings.cache_disk_path,
         )
         app.state.repository = repository
         app.state.report_service = ReportService(
@@ -79,6 +80,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             derived_disk_path=settings.derived_disk_cache_dir,
             derived_disk_size_mb=settings.derived_disk_size_mb)
         app.state.export_service = ExportService(app.state.report_service)
+        app.state.flat_preferences = FlatPreferenceService(
+            settings.preferences_disk_cache_dir,
+            size_limit_mb=settings.preferences_disk_size_mb)
         app.state.ledger_service = LedgerService(repository)
         app.state.people_service = PeopleService(
             repository, ttl=settings.cache_ttl_reports)
@@ -123,6 +127,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 except asyncio.CancelledError:
                     pass
             app.state.report_service.close()
+            app.state.flat_preferences.close()
+            app.state.repository.close()
             await pool.close_all()
 
     app = FastAPI(
@@ -143,6 +149,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             {"name": "status", "description": "Authenticated service status."},
             {"name": "organization drill", "description": "One-level hierarchy slices with disk-cached measures."},
             {"name": "product drill", "description": "Product group/subgroup/product slices and the organization × product matrix."},
+            {"name": "preferences", "description": "Per-user Flat report layouts (order, filters, sort, frozen columns and report defaults)."},
         ],
     )
     app.include_router(api_router)

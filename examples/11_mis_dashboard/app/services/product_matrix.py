@@ -63,17 +63,14 @@ def _subgroup_key(group: str, subgroup: str, used: set[str]) -> str:
     return key
 
 
-async def build_level(cache: Any, level: str, parent: str | None,
-                      from_ym: str, to_ym: str,
-                      detail: str = "group") -> dict[str, Any]:
-    """Organization level with booked values by group or group + subgroup."""
-    if level not in LEVELS:
-        raise ValueError("level must be region, branch or advisor")
-    if detail not in DETAILS:
-        raise ValueError("detail must be group or subgroup")
-    if from_ym > to_ym:
-        raise ValueError("from must not be after to")
+async def _context(cache: Any, from_ym: str, to_ym: str,
+                   detail: str) -> dict[str, Any]:
+    """Read every source table once and derive the shared matrix context.
 
+    The level endpoint and the bulk tree endpoint both use this context, so
+    expanding the organization tree never re-reads or re-aggregates the 190k-row
+    fact table for each region and branch.
+    """
     rcols, rrows = await org._table(cache, "MIS_DIM_REGION")
     bcols, brows = await org._table(cache, "MIS_DIM_BRANCH")
     acols, arows = await org._table(cache, "MIS_DIM_ADVISOR")
@@ -92,11 +89,9 @@ async def build_level(cache: Any, level: str, parent: str | None,
     if not products:
         raise MatrixKeyNotFound("MIS_DIM_PRODUCT is empty")
 
-    current = await org._sale_rows(cache, from_ym, to_ym)
-    scols, srows = current
+    scols, srows = await org._sale_rows(cache, from_ym, to_ym)
     if not scols:
         raise reporting.DataNotReady("MIS_FACT_SALES is empty — run: python seed.py")
-
     ai = scols.index("advisor_id")
     pi = scols.index("product_id")
     vi = scols.index("amount")
@@ -112,8 +107,12 @@ async def build_level(cache: Any, level: str, parent: str | None,
         group = str(product.get("product_group") or "Unassigned")
         subgroup = str(product.get("product_subgroup") or "Unassigned")
         catalog.setdefault(group, set()).add(subgroup)
+
+    values: dict[tuple[int, str], float] = {}
+    subgroup_values: dict[tuple[int, str, str], float] = {}
     for row in srows:
-        if ai is not None and int(row[ai]) not in eligible:
+        advisor_id = int(row[ai])
+        if advisor_id not in eligible:
             continue
         product = products.get(int(row[pi]))
         if product is None:
@@ -124,10 +123,18 @@ async def build_level(cache: Any, level: str, parent: str | None,
         group_totals[group] = group_totals.get(group, 0.0) + amount
         subgroup_totals[(group, subgroup)] = (
             subgroup_totals.get((group, subgroup), 0.0) + amount)
+        for level in LEVELS:
+            entity_id = org._entity_key(level, row, scols, maps["branches"])
+            if entity_id is None:
+                continue
+            values[(level, entity_id, group)] = (
+                values.get((level, entity_id, group), 0.0) + amount)
+            subgroup_values[(level, entity_id, group, subgroup)] = (
+                subgroup_values.get((level, entity_id, group, subgroup), 0.0)
+                + amount)
 
     # Keep the complete catalog in the header, including groups and subgroups
-    # with no sales in this scope; a zero column is meaningful for a
-    # branch-level view.
+    # with no sales in this scope; a zero column is meaningful at branch level.
     group_labels = sorted(
         catalog, key=lambda label: (-group_totals.get(label, 0.0), label))
     subgroup_labels = {
@@ -145,87 +152,6 @@ async def build_level(cache: Any, level: str, parent: str | None,
         (group, label): _subgroup_key(group, label, used_keys)
         for group in group_labels for label in subgroup_labels[group]
     }
-
-    parent_id, parent_info = org._resolve_parent(level, parent, maps, eligible)
-    member_ids = org._members(level, parent_id, maps, eligible)
-
-    values: dict[tuple[int, str], float] = {}
-    subgroup_values: dict[tuple[int, str, str], float] = {}
-    for row in srows:
-        advisor_id = int(row[ai])
-        if advisor_id not in eligible:
-            continue
-        product = products.get(int(row[pi]))
-        if product is None:
-            continue
-        entity_id = org._entity_key(level, row, scols, maps["branches"])
-        if entity_id is None:
-            continue
-        group = str(product.get("product_group") or "Unassigned")
-        subgroup = str(product.get("product_subgroup") or "Unassigned")
-        amount = float(row[vi] or 0)
-        values[(entity_id, group)] = (
-            values.get((entity_id, group), 0.0) + amount)
-        subgroup_values[(entity_id, group, subgroup)] = (
-            subgroup_values.get((entity_id, group, subgroup), 0.0) + amount)
-
-    def child_count(entity_id: int) -> int:
-        if level == "advisor":
-            return 0
-        members = {aid for aid in eligible if org._belongs(aid, entity_id, level, maps)}
-        if level == "branch":
-            return len(members)
-        return len({maps["advisors"][aid].get("branch_id") for aid in members})
-
-    rows: list[dict[str, Any]] = []
-    for entity_id in member_ids:
-        identity = org._identity(level, entity_id, maps)
-        if identity is None:
-            continue
-        cells: dict[str, Any] = {
-            "code": identity["code"],
-            "name": identity["name"],
-            "total": 0.0,
-        }
-        total = 0.0
-        if detail == "group":
-            for label in group_labels:
-                value = round(values.get((entity_id, label), 0.0), 2)
-                cells[group_keys[label]] = value
-                total += value
-        else:
-            for group in group_labels:
-                for label in subgroup_labels[group]:
-                    key = subgroup_keys[(group, label)]
-                    value = round(
-                        subgroup_values.get((entity_id, group, label), 0.0), 2)
-                    cells[key] = value
-                    total += value
-        cells["total"] = round(total, 2)
-        rows.append({
-            "code": identity["code"], "name": identity["name"],
-            "subtitle": identity["subtitle"], "level": level,
-            "has_children": CHILD_LEVEL[level] is not None,
-            "child_count": child_count(entity_id), "status": "neutral",
-            "path": "", "cells": cells,
-        })
-    rows.sort(key=lambda node: node["cells"]["total"] or 0, reverse=True)
-
-    total_cells: dict[str, Any] = {"code": "", "name": "Total in scope",
-                                   "total": 0.0}
-    if detail == "group":
-        for label in group_labels:
-            value = round(sum(row["cells"][group_keys[label]] for row in rows), 2)
-            total_cells[group_keys[label]] = value
-            total_cells["total"] += value
-    else:
-        for group in group_labels:
-            for label in subgroup_labels[group]:
-                key = subgroup_keys[(group, label)]
-                value = round(sum(row["cells"][key] for row in rows), 2)
-                total_cells[key] = value
-                total_cells["total"] += value
-    total_cells["total"] = round(total_cells["total"], 2)
 
     columns: list[dict[str, Any]] = [
         {"key": "code", "label": "Code", "fmt": "str",
@@ -252,9 +178,6 @@ async def build_level(cache: Any, level: str, parent: str | None,
                                    "group, in the selected months.",
                 })
 
-    # A subgroup detail uses three header rows: measure band, product group,
-    # then product subgroup.  Code and Name span all three rows so the frozen
-    # organization columns stay readable while the product band scrolls.
     header_rows: list[list[dict[str, Any]]] = []
     if detail == "subgroup":
         leaf_count = sum(len(subgroup_labels[group]) for group in group_labels)
@@ -292,10 +215,28 @@ async def build_level(cache: Any, level: str, parent: str | None,
             ],
         ]
 
+    # Child counts come from the eligible population, not from the fact rows,
+    # so zero-sales members still expose their branches and advisors.
+    advisors_by_branch: dict[int, set[int]] = {}
+    branches_by_region: dict[int, set[int]] = {}
+    for advisor_id in eligible:
+        branch_id = maps["advisors"][advisor_id].get("branch_id")
+        if branch_id is None:
+            continue
+        branch_id = int(branch_id)
+        advisors_by_branch.setdefault(branch_id, set()).add(advisor_id)
+        region_id = maps["branches"].get(branch_id, {}).get("region_id")
+        if region_id is not None:
+            branches_by_region.setdefault(int(region_id), set()).add(branch_id)
+
     prev_from, prev_to = reporting.comparable_period(from_ym, to_ym)
     return {
-        "level": level,
-        "parent": parent_info,
+        "maps": maps, "eligible": eligible, "detail": detail,
+        "group_labels": group_labels, "subgroup_labels": subgroup_labels,
+        "group_keys": group_keys, "subgroup_keys": subgroup_keys,
+        "values": values, "subgroup_values": subgroup_values,
+        "advisors_by_branch": advisors_by_branch,
+        "branches_by_region": branches_by_region,
         "columns": columns,
         "groups": [
             {"label": "Entity", "start": 0, "span": 2,
@@ -307,8 +248,156 @@ async def build_level(cache: Any, level: str, parent: str | None,
                             "group. The total column covers all groups."},
         ],
         "header_rows": header_rows,
-        "rows": rows,
-        "total": {"cells": total_cells},
         "period": {"from": from_ym, "to": to_ym},
         "comparison": {"from": prev_from, "to": prev_to},
+    }
+
+
+def _rows_for(ctx: dict[str, Any], level: str,
+              parent_id: int | None) -> list[dict[str, Any]]:
+    maps = ctx["maps"]
+    detail = ctx["detail"]
+    group_labels = ctx["group_labels"]
+    subgroup_labels = ctx["subgroup_labels"]
+    group_keys = ctx["group_keys"]
+    subgroup_keys = ctx["subgroup_keys"]
+    values = ctx["values"]
+    subgroup_values = ctx["subgroup_values"]
+
+    def child_count(entity_id: int) -> int:
+        if level == "advisor":
+            return 0
+        if level == "branch":
+            return len(ctx["advisors_by_branch"].get(entity_id, ()))
+        return len(ctx["branches_by_region"].get(entity_id, ()))
+
+    rows: list[dict[str, Any]] = []
+    for entity_id in org._members(level, parent_id, maps, ctx["eligible"]):
+        identity = org._identity(level, entity_id, maps)
+        if identity is None:
+            continue
+        cells: dict[str, Any] = {
+            "code": identity["code"], "name": identity["name"], "total": 0.0}
+        total = 0.0
+        if detail == "group":
+            for label in group_labels:
+                value = round(
+                    values.get((level, entity_id, label), 0.0), 2)
+                cells[group_keys[label]] = value
+                total += value
+        else:
+            for group in group_labels:
+                for label in subgroup_labels[group]:
+                    key = subgroup_keys[(group, label)]
+                    value = round(
+                        subgroup_values.get(
+                            (level, entity_id, group, label), 0.0), 2)
+                    cells[key] = value
+                    total += value
+        cells["total"] = round(total, 2)
+        rows.append({
+            "code": identity["code"], "name": identity["name"],
+            "subtitle": identity["subtitle"], "level": level,
+            "has_children": CHILD_LEVEL[level] is not None,
+            "child_count": child_count(entity_id), "status": "neutral",
+            "path": "", "cells": cells,
+        })
+    rows.sort(key=lambda node: node["cells"]["total"] or 0, reverse=True)
+    return rows
+
+
+def _payload(ctx: dict[str, Any], level: str,
+             parent: dict[str, Any] | None,
+             rows: list[dict[str, Any]]) -> dict[str, Any]:
+    total_cells: dict[str, Any] = {
+        "code": "", "name": "Total in scope", "total": 0.0}
+    if ctx["detail"] == "group":
+        for label in ctx["group_labels"]:
+            key = ctx["group_keys"][label]
+            value = round(sum(row["cells"][key] for row in rows), 2)
+            total_cells[key] = value
+            total_cells["total"] += value
+    else:
+        for group in ctx["group_labels"]:
+            for label in ctx["subgroup_labels"][group]:
+                key = ctx["subgroup_keys"][(group, label)]
+                value = round(sum(row["cells"][key] for row in rows), 2)
+                total_cells[key] = value
+                total_cells["total"] += value
+    total_cells["total"] = round(total_cells["total"], 2)
+    return {
+        "level": level,
+        "parent": parent,
+        "columns": ctx["columns"],
+        "groups": ctx["groups"],
+        "header_rows": ctx["header_rows"],
+        "rows": rows,
+        "total": {"cells": total_cells},
+        "period": ctx["period"],
+        "comparison": ctx["comparison"],
+    }
+
+
+async def build_level(cache: Any, level: str, parent: str | None,
+                      from_ym: str, to_ym: str,
+                      detail: str = "group") -> dict[str, Any]:
+    """Organization level with booked values by group or group + subgroup."""
+    if level not in LEVELS:
+        raise ValueError("level must be region, branch or advisor")
+    if detail not in DETAILS:
+        raise ValueError("detail must be group or subgroup")
+    if from_ym > to_ym:
+        raise ValueError("from must not be after to")
+    ctx = await _context(cache, from_ym, to_ym, detail)
+    parent_id, parent_info = org._resolve_parent(
+        level, parent, ctx["maps"], ctx["eligible"])
+    return _payload(ctx, level, parent_info,
+                    _rows_for(ctx, level, parent_id))
+
+
+async def build_tree(cache: Any, from_ym: str, to_ym: str,
+                     detail: str = "group") -> dict[str, Any]:
+    """All organization levels in one payload for the browser's Expand all.
+
+    Expanding the matrix level by level used to issue one request per region
+    and branch (47 on the demo data), and every request re-read the full
+    aggregation. The shared context above reads each source table once and
+    derives every level from it.
+    """
+    if detail not in DETAILS:
+        raise ValueError("detail must be group or subgroup")
+    if from_ym > to_ym:
+        raise ValueError("from must not be after to")
+    ctx = await _context(cache, from_ym, to_ym, detail)
+    maps = ctx["maps"]
+    eligible = ctx["eligible"]
+    levels: dict[str, dict[str, Any]] = {}
+    for region_id in org._members("region", None, maps, eligible):
+        region = org._identity("region", region_id, maps)
+        if region is None:
+            continue
+        # A key holds the children of that member, matching pvNodeKey in the
+        # browser: region:<code> -> branches, branch:<code> -> advisors.
+        levels[f"region:{region['code']}"] = _payload(
+            ctx, "branch", region,
+            _rows_for(ctx, "branch", region_id))
+        for branch_id in org._members("branch", region_id, maps, eligible):
+            branch = org._identity("branch", branch_id, maps)
+            if branch is None:
+                continue
+            levels[f"branch:{branch['code']}"] = _payload(
+                ctx, "advisor", branch,
+                _rows_for(ctx, "advisor", branch_id))
+    root_rows = _rows_for(ctx, "region", None)
+    return {
+        "level": "tree",
+        "rows": root_rows,
+        "levels": levels,
+        "columns": ctx["columns"],
+        "groups": ctx["groups"],
+        "header_rows": ctx["header_rows"],
+        "total": {"cells": _payload(ctx, "region", None, root_rows)
+                  ["total"]["cells"]},
+        "period": ctx["period"],
+        "comparison": ctx["comparison"],
     }

@@ -135,14 +135,52 @@ def main() -> int:
               and filter_panel["selectHeight"] == 30
               and filter_panel["labelTransform"] == "uppercase",
               str(filter_panel))
+        # Wait for report data, not just the skeleton cards, so a slow first
+        # response cannot make these two checks flaky.
         check("overview has decision insight area",
-              wait_for(page, "#insights") and page.locator("#insights .insight").count() >= 1)
+              wait_for(page, "#insights .insight"))
+        try:
+            page.wait_for_function(
+                "() => [...document.querySelectorAll('#kpis .kpi-label')]"
+                ".some((el) => /plan/i.test(el.textContent || ''))",
+                timeout=15000,
+            )
+        except Exception:
+            pass
         check("overview has plan KPI",
               page.locator("#kpis .kpi-label").all_text_contents()
               and any("plan" in text.lower() for text in page.locator("#kpis .kpi-label").all_text_contents()))
         check("latest exact snapshot selected",
               page.locator("#select-as-of").input_value() == "2026-08-15",
               page.locator("#select-as-of").input_value())
+        # Every report table, including this one, is a spreadsheet surface.
+        page.wait_for_selector(
+            "#synthetic-table tbody tr[data-row='3'] td[data-col='2']",
+            timeout=15000)
+        start = page.locator(
+            "#synthetic-table tbody tr[data-row='1'] td[data-col='1']")
+        end = page.locator(
+            "#synthetic-table tbody tr[data-row='3'] td[data-col='2']")
+        start.scroll_into_view_if_needed()
+        box1, box2 = start.bounding_box(), end.bounding_box()
+        if box1 and box2:
+            page.mouse.move(box1["x"] + 6, box1["y"] + 6)
+            page.mouse.down()
+            page.mouse.move(box2["x"] + 6, box2["y"] + 6, steps=5)
+            page.mouse.up()
+            page.wait_for_timeout(80)
+            marked = page.evaluate(
+                """() => ({
+                  cells: document.querySelectorAll(
+                    '#synthetic-table tbody td.is-selected').length,
+                  head: document.querySelectorAll(
+                    '#synthetic-table thead th.is-selected').length,
+                })"""
+            )
+            check("report tables support drag cell selection",
+                  marked["cells"] >= 6 and marked["head"] >= 2, str(marked))
+            page.screenshot(path=str(out_dir / "13_cell_selection.png"))
+            page.keyboard.press("Escape")
         page.screenshot(path=str(out_dir / "01_overview.png"))
 
         # --------------------------------------------- point-in-time reporting
@@ -276,7 +314,13 @@ def main() -> int:
 
         # report page is masked + subtitle carries the scope note
         open_menu(page, "Loans")
-        page.wait_for_timeout(700)
+        # Wait for the scoped report itself, not a fixed delay: the analytic
+        # table is rendered after the API response and can arrive later.
+        page.wait_for_function(
+            "() => document.querySelectorAll("
+            "'#analytic-table tbody tr td:first-child').length > 0",
+            timeout=15000,
+        )
         check("report URL keeps context", "page=loans" in page.url)
         subtitle = page.text_content("#page-subtitle") or ""
         check("report subtitle notes the scope",
@@ -408,6 +452,430 @@ def main() -> int:
               str(child_amounts[:3]))
         page.screenshot(path=str(out_dir / "09_backend_owned_rows.png"))
         page.unroute("**/api/product-drill?*")
+
+        # -------------------------------------------- shared Flat mechanics
+        print("Shared Flat grid mechanics")
+        page.locator('.density-option[data-density="flat"]').click()
+        page.wait_for_function(
+            """() => {
+              const t = document.querySelector(
+                '#product-drill-grid table.is-flat');
+              return t && t.tBodies[0].rows.length > 1
+                && t.querySelectorAll('thead .flat-col-filter').length > 0;
+            }""",
+            timeout=20000,
+        )
+        tools = page.evaluate(
+            """() => {
+              const t = document.querySelector('#product-drill-grid table.is-flat');
+              const cols = t.querySelectorAll(
+                'thead .dgrid-col-row th').length - 1;
+              return {
+                cols,
+                handles: t.querySelectorAll('.flat-col-drag').length,
+                filters: t.querySelectorAll('.flat-col-filter').length,
+                badges: t.querySelectorAll('.flat-col-type').length,
+              };
+            }"""
+        )
+        check("flat header exposes reorder and filter tools",
+              tools["handles"] == tools["cols"]
+              and tools["filters"] == tools["cols"]
+              and tools["badges"] == tools["cols"], str(tools))
+        page.locator("#product-drill-grid table.is-flat tbody tr").nth(1) \
+            .locator("td").nth(1).click()
+        page.keyboard.press("Control+ArrowRight")
+        edge = page.evaluate(
+            """() => {
+              const t = document.querySelector('#product-drill-grid table.is-flat');
+              const active = t.querySelector('tbody td.is-active');
+              const cols = t.querySelectorAll('thead .dgrid-col-row th').length - 1;
+              return {
+                col: active ? Number(active.dataset.pvCol ?? active.cellIndex) : null,
+                last: cols - 1,
+              };
+            }"""
+        )
+        check("Ctrl+Arrow jumps to the edge in every Flat sheet",
+              edge["col"] is not None and edge["col"] == edge["last"], str(edge))
+        page.screenshot(path=str(out_dir / "10_flat_shared.png"))
+
+        # Flat can also be read one record at a time in a newspaper panel.
+        page.locator("#product-drill-panel").click()
+        page.wait_for_selector("#product-drill-grid .flat-panel", timeout=10000)
+        panel = page.evaluate(
+            """() => ({
+              fields: document.querySelectorAll(
+                '#product-drill-grid .flat-panel-field').length,
+              columns: productDrillView.root.columns.length,
+              pos: document.querySelector(
+                '#product-drill-grid .flat-panel-pos').textContent,
+            })"""
+        )
+        check("Flat panel lays out a row in newspaper columns",
+              panel["fields"] == panel["columns"]
+              and int(panel["pos"].split("/")[-1].strip()) > 1, str(panel))
+        page.locator('#product-drill-grid [data-nav="next"]').click()
+        page.wait_for_timeout(80)
+        panel_pos = page.locator(
+            "#product-drill-grid .flat-panel-pos").inner_text()
+        check("Flat panel navigates forward", panel_pos.startswith("2 /"),
+              panel_pos)
+        page.screenshot(path=str(out_dir / "12_flat_panel.png"))
+        page.locator("#product-drill-panel").click()
+        page.wait_for_selector(
+            "#product-drill-grid table.is-flat", timeout=10000)
+
+        # ------------------------------------------ durable Flat layouts
+        print("Flat layout preferences")
+        product_url = page.url
+
+        def clean_layouts() -> None:
+            page.evaluate(
+                """async () => {
+                  await fetch('/api/preferences/flat/default?report=product_drill',
+                    {method: 'DELETE'});
+                  await fetch('/api/preferences/flat?report=product_drill'
+                    + '&name=Visual%20Flat%20Layout', {method: 'DELETE'});
+                  await fetch('/api/preferences/flat/reset?report=product_drill',
+                    {method: 'POST'});
+                }"""
+            )
+
+        clean_layouts()
+        page.goto(product_url, wait_until="domcontentloaded")
+        page.locator('.density-option[data-density="flat"]').click()
+        page.wait_for_function(
+            """() => {
+              const t = document.querySelector(
+                '#product-drill-grid table.is-flat');
+              return t && t.querySelectorAll('thead .flat-col-filter').length
+                && document.querySelector('.flat-prefs')?.hidden === false;
+            }""",
+            timeout=25000,
+        )
+        page.wait_for_timeout(500)
+        original_order = page.evaluate(
+            """() => [...document.querySelectorAll(
+              '#product-drill-grid table.is-flat thead .dgrid-col-row th')]
+              .map((th) => th.dataset.col).filter(Boolean)"""
+        )
+        check("Flat layout picker is visible",
+              page.locator(".flat-prefs-select").is_visible())
+        check("Flat freeze checkbox is on by default",
+              page.locator(".flat-prefs-freeze input").is_checked())
+        page.locator(".flat-prefs-freeze input").uncheck()
+        page.wait_for_function(
+            """() => document.querySelector(
+              '#product-drill-grid table.is-flat.is-unfrozen')""",
+            timeout=10000,
+        )
+        released = page.evaluate(
+            """() => ({
+              unfrozen: document.querySelector(
+                '#product-drill-grid table.is-flat')
+                .classList.contains('is-unfrozen'),
+              draggable: [...document.querySelectorAll(
+                '#product-drill-grid table.is-flat .flat-col-drag')]
+                .every((button) => button.draggable),
+              position: getComputedStyle(document.querySelector(
+                '#product-drill-grid table.is-flat tbody td')).position,
+            })"""
+        )
+        check("unfreezing releases the first columns",
+              released["unfrozen"] and released["draggable"]
+              and released["position"] == "static", str(released))
+
+        page.locator(
+            '#product-drill-grid table.is-flat thead th[data-col="name"] '
+            '.flat-col-filter').click()
+        page.fill(".flat-filter-pop input", "loan")
+        page.locator(".flat-filter-pop .btn.primary").click()
+        page.wait_for_function(
+            """() => document.querySelectorAll(
+              '#product-drill-grid table.is-flat .flat-col-filter.is-active')
+              .length === 1""",
+            timeout=10000,
+        )
+        page.locator(
+            '#product-drill-grid table.is-flat thead th[data-col="deals"] '
+            '.flat-col-drag').drag_to(
+                page.locator(
+                    '#product-drill-grid table.is-flat thead th[data-col="amount"]'))
+        page.wait_for_timeout(300)
+        page.locator(
+            '#product-drill-grid table.is-flat thead th[data-col="name"]').click()
+        page.wait_for_timeout(300)
+        saved_order = page.evaluate(
+            """() => [...document.querySelectorAll(
+              '#product-drill-grid table.is-flat thead .dgrid-col-row th')]
+              .map((th) => th.dataset.col).filter(Boolean)"""
+        )
+        check("Flat work marks the active layout unsaved",
+              page.locator(".flat-prefs-status").inner_text() == "unsaved",
+              page.locator(".flat-prefs-status").inner_text())
+        check("Flat column order changed before saving",
+              saved_order != original_order and saved_order[:2] == ["code", "name"],
+              str(saved_order))
+
+        page.locator(".flat-prefs button", has_text="Save as").click()
+        page.fill(".flat-prefs-name", "Visual Flat Layout")
+        page.locator(".flat-prefs-form button[type=submit]").click()
+        page.wait_for_function(
+            """() => document.querySelector('.flat-prefs-select')?.value
+              === 'Visual Flat Layout'""",
+            timeout=10000,
+        )
+        check("named Flat layout is saved and active",
+              page.locator(".flat-prefs-status").inner_text() == "saved")
+        page.locator(".flat-prefs button", has_text="Set default").click()
+        page.wait_for_function(
+            """() => document.querySelector('.flat-prefs-status')?.textContent
+              === 'default'""",
+            timeout=10000,
+        )
+        check("a saved layout can become the report default",
+              page.locator(".flat-prefs-status").inner_text() == "default")
+        page.screenshot(path=str(out_dir / "11_flat_layouts.png"))
+
+        # Default must always restore the untouched order, filters and sort.
+        page.select_option(".flat-prefs-select", "Default")
+        page.wait_for_function(
+            """() => document.querySelector('.flat-prefs-select')?.value
+              === 'Default'""",
+            timeout=10000,
+        )
+        page.wait_for_timeout(500)
+        default_state = page.evaluate(
+            """() => ({
+              order: [...document.querySelectorAll(
+                '#product-drill-grid table.is-flat thead .dgrid-col-row th')]
+                .map((th) => th.dataset.col).filter(Boolean),
+              filters: document.querySelectorAll(
+                '#product-drill-grid table.is-flat .flat-col-filter.is-active')
+                .length,
+              sort: pvActiveView.sort,
+              freeze: document.querySelector('.flat-prefs-freeze input').checked,
+            })"""
+        )
+        check("Default restores the original column order",
+              default_state["order"] == original_order, str(default_state))
+        check("Default clears Flat column filters",
+              default_state["filters"] == 0, str(default_state))
+        check("Default restores the report sort",
+              default_state["sort"] == {"key": "amount", "dir": -1},
+              str(default_state))
+        check("Default restores frozen columns",
+              default_state["freeze"] is True, str(default_state))
+
+        # Switching back re-applies the saved layout without another reload.
+        page.select_option(".flat-prefs-select", "Visual Flat Layout")
+        page.wait_for_function(
+            """() => document.querySelector('.flat-prefs-select')?.value
+              === 'Visual Flat Layout'""",
+            timeout=10000,
+        )
+        page.wait_for_timeout(500)
+        restored = page.evaluate(
+            """() => ({
+              order: [...document.querySelectorAll(
+                '#product-drill-grid table.is-flat thead .dgrid-col-row th')]
+                .map((th) => th.dataset.col).filter(Boolean),
+              filters: document.querySelectorAll(
+                '#product-drill-grid table.is-flat .flat-col-filter.is-active')
+                .length,
+              sort: pvActiveView.sort,
+              freeze: document.querySelector('.flat-prefs-freeze input').checked,
+            })"""
+        )
+        check("saved layout re-applies order, filters and sort",
+              restored["order"] == saved_order and restored["filters"] == 1
+              and restored["sort"] == {"key": "name", "dir": -1},
+              str(restored))
+        check("saved layout remembers the freeze checkbox",
+              restored["freeze"] is False, str(restored))
+
+        # Reload: the configured report default opens automatically.
+        page.goto(product_url, wait_until="domcontentloaded")
+        page.locator('.density-option[data-density="flat"]').click()
+        page.wait_for_function(
+            """() => document.querySelector('.flat-prefs-select')?.value
+              === 'Visual Flat Layout'""",
+            timeout=25000,
+        )
+        page.wait_for_timeout(500)
+        reopened = page.evaluate(
+            """() => ({
+              status: document.querySelector('.flat-prefs-status').textContent,
+              freeze: document.querySelector('.flat-prefs-freeze input').checked,
+              filters: document.querySelectorAll(
+                '#product-drill-grid table.is-flat .flat-col-filter.is-active')
+                .length,
+              order: [...document.querySelectorAll(
+                '#product-drill-grid table.is-flat thead .dgrid-col-row th')]
+                .map((th) => th.dataset.col).filter(Boolean),
+            })"""
+        )
+        check("report default opens automatically after a reload",
+              reopened["status"] == "default"
+              and reopened["order"] == saved_order
+              and reopened["filters"] == 1
+              and reopened["freeze"] is False, str(reopened))
+
+        page.locator(".flat-prefs button", has_text="Default ★").click()
+        page.wait_for_function(
+            """() => document.querySelector('.flat-prefs-status')?.textContent
+              === 'saved'""",
+            timeout=10000,
+        )
+        check("clearing the report default keeps the layout active",
+              page.locator(".flat-prefs-select").input_value()
+              == "Visual Flat Layout")
+
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.locator(".flat-prefs button", has_text="Delete").click()
+        page.wait_for_function(
+            """() => document.querySelector('.flat-prefs-select')?.value
+              === 'Default'""",
+            timeout=10000,
+        )
+        check("deleting the active layout falls back to Default",
+              page.locator(".flat-prefs-select option").count() == 1)
+
+        # Every Flat report mounts its own picker.
+        for report_id in ("hierarchy_drill", "product_matrix", "product_nested"):
+            page.goto(
+                f"{args.base}/?page={report_id}&from=2025-09&to=2026-08"
+                "&as_of=2026-08-15&attribution=historical",
+                wait_until="domcontentloaded")
+            page.locator('.density-option[data-density="flat"]').click()
+            page.wait_for_function(
+                """() => document.querySelector('.flat-prefs')?.hidden === false
+                  && document.querySelector('.flat-prefs-select')""",
+                timeout=25000,
+            )
+            check(f"{report_id} exposes the shared Flat layout picker",
+                  page.locator(".flat-prefs-select").is_visible())
+            check(f"{report_id} exposes the freeze checkbox",
+                  page.locator(".flat-prefs-freeze input").is_checked())
+            if report_id == "hierarchy_drill":
+                page.locator(".flat-prefs-freeze input").uncheck()
+                page.wait_for_function(
+                    """() => document.querySelector(
+                      'table.is-flat.is-unfrozen')""",
+                    timeout=10000,
+                )
+                check("hierarchy drill releases frozen columns too",
+                      page.locator("table.is-flat.is-unfrozen").count() == 1)
+                page.locator(".flat-prefs-freeze input").check()
+            check(f"{report_id} exposes one shared Export control",
+                  page.locator("#custom-page .export-control").count() == 1)
+            page.locator("#custom-page .export-toggle").click()
+            labels = page.locator(
+                "#custom-page .export-item-label").all_inner_texts()
+            check(f"{report_id} offers XLSB and XLSB simple",
+                  labels == ["XLSB", "XLSB simple"], str(labels))
+            page.keyboard.press("Escape")
+
+        # A 10k-row Flat sheet must keep the DOM windowed, not mount 10k rows.
+        page.wait_for_function(
+            "() => pvFlatState && pvFlatState.rows.length > 0", timeout=60000)
+        page.evaluate(
+            """() => {
+              const state = pvFlatState;
+              const base = state.rows;
+              state.rows = Array.from({length: 10000}, (_, index) => ({
+                ...base[index % base.length],
+                code: `BENCH${index}`,
+                name: `Benchmark product ${index}`,
+              }));
+              pvRenderFlatBody(true);
+            }"""
+        )
+        page.wait_for_timeout(250)
+        big = page.evaluate(
+            """() => ({
+              rows: pvFlatState.rows.length,
+              mounted: pvFlatState.tbody.querySelectorAll('tr[data-row]').length,
+            })"""
+        )
+        check("Flat keeps a 10k-row sheet windowed",
+              big["rows"] == 10000 and big["mounted"] < 200, str(big))
+        page.locator(
+            '#product-nested-grid table.is-flat tbody tr[data-row="0"] '
+            'td[data-pv-col="0"]').click()
+        page.keyboard.press("Control+ArrowDown")
+        page.wait_for_timeout(300)
+        keyboard_last = page.evaluate(
+            """() => {
+              const active = document.querySelector(
+                '#product-nested-grid table.is-flat tbody td.is-active');
+              return active ? Number(active.parentElement.dataset.row) : null;
+            }"""
+        )
+        check("Ctrl+ArrowDown reaches row 10k in Flat",
+              keyboard_last == 9999, str(keyboard_last))
+        page.evaluate(
+            """() => {
+              const host = document.querySelector('#product-nested-grid');
+              host.scrollTop = host.scrollHeight;
+            }"""
+        )
+        page.wait_for_timeout(250)
+        last = page.evaluate(
+            """() => {
+              const rows = [...pvFlatState.tbody.querySelectorAll('tr[data-row]')];
+              return Number(rows[rows.length - 1].dataset.row) + 1;
+            }"""
+        )
+        check("Flat reaches the last of 10k rows", last == 10000, str(last))
+
+        # The hierarchy sheet has its own virtualiser; keep it windowed too.
+        page.goto(
+            f"{args.base}/?page=hierarchy_drill&from=2025-09&to=2026-08"
+            "&as_of=2026-08-15&attribution=historical",
+            wait_until="domcontentloaded")
+        page.locator('.density-option[data-density="flat"]').click()
+        page.wait_for_function(
+            "() => drillFlatState && drillDisplaySnapshot.length > 10",
+            timeout=60000)
+        page.evaluate(
+            """() => {
+              const base = drillDisplaySnapshot.filter((row) => !row.total);
+              drillDisplaySnapshot = Array.from({length: 10000}, (_, index) => ({
+                ...base[index % base.length],
+                code: `HF${index}`,
+                name: `Hierarchy ${index}`,
+              }));
+              drillFlatState.rowCount = 10000;
+              renderDrillFlatBody(true);
+            }"""
+        )
+        page.wait_for_timeout(250)
+        hierarchy = page.evaluate(
+            """() => ({
+              rows: drillDisplaySnapshot.length,
+              mounted: drillFlatState.tbody.querySelectorAll('tr[data-row]').length,
+            })"""
+        )
+        check("hierarchy Flat keeps a 10k-row sheet windowed",
+              hierarchy["rows"] == 10000 and hierarchy["mounted"] < 200,
+              str(hierarchy))
+        page.evaluate(
+            """() => {
+              const host = document.querySelector('#dgrid');
+              host.scrollTop = host.scrollHeight;
+            }"""
+        )
+        page.wait_for_timeout(250)
+        hierarchy_last = page.evaluate(
+            """() => {
+              const rows = [...drillFlatState.tbody.querySelectorAll('tr[data-row]')];
+              return Number(rows[rows.length - 1].dataset.row) + 1;
+            }"""
+        )
+        check("hierarchy Flat reaches the last of 10k rows",
+              hierarchy_last == 10000, str(hierarchy_last))
 
         browser.close()
 

@@ -48,6 +48,83 @@ function pvDensitySwitch() {
 const pvSelection = {
   anchor: null, focus: null, dragging: false, dragged: false,
 };
+// The product pages use the same mechanics as the hierarchy drill. Only the
+// table adapter differs; keyboard handling (including Ctrl+Arrow edge jumps in
+// Flat) is owned by GridSelectionController.
+const pvGrid = new GridSelectionController({
+  state: pvSelection,
+  max: () => pvMaxCell(),
+  cellAt: (row, col) => pvCellAt(row, col),
+  apply: () => pvApplySelection(),
+  copy: () => pvCopySelection(),
+  focusTable: () => pvTable()?.focus({ preventScroll: true }),
+  focusSearch: () => {
+    const search = $(pvActiveView?.ids?.search);
+    search?.focus();
+    search?.select();
+  },
+  isFlat: () => pvActiveView?.density === "flat",
+  ensureVisible: (row, col) => pvEnsureFlatCellVisible(row, col),
+  openMenu: (x, y) => pvOpenMenu(x, y),
+});
+// Same header tools and layout picker as the hierarchy drill Flat sheet.
+// State is attached to each product view, so every report has its own saved
+// order, filters and sort.
+const pvPreferenceCache = new Map();
+
+function pvPreferences(view) {
+  let prefs = pvPreferenceCache.get(view.id);
+  if (prefs) return prefs;
+  prefs = new FlatPreferences({
+    report: view.id,
+    getState: () => ({
+      column_order: view.flatColumnOrder,
+      filters: view.flatColumnFilters,
+      sort: view.sort,
+      freeze_columns: view.flatFreezeColumns,
+    }),
+    setFreeze: (freeze) => {
+      view.flatFreezeColumns = Boolean(freeze);
+    },
+    applyState: (layout) => {
+      view.flatColumnOrder = [...layout.column_order];
+      view.flatColumnFilters = { ...layout.filters };
+      view.flatFreezeColumns = layout.freeze_columns !== false;
+      view.sort = layout.sort
+        ? { key: layout.sort.key, dir: layout.sort.dir }
+        : { key: view.defaultSort, dir: -1 };
+      if (view.root) pvRender(view);
+    },
+    reRender: () => pvRender(view),
+  });
+  pvPreferenceCache.set(view.id, prefs);
+  return prefs;
+}
+
+function pvColumnTools(view) {
+  if (!view.flatColumns) {
+    view.flatColumns = new FlatColumnTools({
+      getColumns: () => view.root?.columns || [],
+      getOrder: () => view.flatColumnOrder,
+      setOrder: (order) => { view.flatColumnOrder = order; },
+      getFilters: () => view.flatColumnFilters,
+      setFilters: (filters) => { view.flatColumnFilters = filters; },
+      format: (value, fmt) => formatDrillValue(value, fmt),
+      isLocked: (column) => view.flatFreezeColumns
+        && (column.key === "code" || column.key === "name"),
+      onChange: () => pvPreferences(view).markDirty(),
+      reRender: () => pvRender(view),
+    });
+  }
+  return view.flatColumns;
+}
+
+function pvDisplayColumns(view) {
+  const columns = view.root?.columns || [];
+  return view.density === "flat"
+    ? pvColumnTools(view).ordered(columns) : columns;
+}
+
 let pvActiveView = null;
 let pvMenu = null;
 let pvDocWired = false;
@@ -58,7 +135,7 @@ function pvNodeKey(level, code) {
 
 function pvParams(view, level, parent) {
   const params = new URLSearchParams();
-  params.set("level", level);
+  if (level) params.set("level", level);
   if (parent) params.set("parent", parent);
   if (view.detail) params.set("detail", view.detail);
   if (state.from) params.set("from", state.from);
@@ -68,8 +145,8 @@ function pvParams(view, level, parent) {
   return params;
 }
 
-async function pvRequest(view, level, parent, signal = null) {
-  return fetchJSON(`${view.endpoint}?${pvParams(view, level, parent)}`,
+async function pvRequest(view, level, parent, signal = null, suffix = "") {
+  return fetchJSON(`${view.endpoint}${suffix}?${pvParams(view, level, parent)}`,
     signal ? { signal } : {});
 }
 
@@ -86,6 +163,18 @@ function pvReset(view) {
   view.flatLoading = false;
   view.flatError = null;
   view.flatPriorExpanded = null;
+  view.flatPanel = readFlatPanelPreference();
+  view.panelIndex = 0;
+  pvFlatState = null;
+  pvFlatFrame = 0;
+  pvFlatResizeObserver?.disconnect();
+  pvFlatResizeObserver = null;
+  if (!Array.isArray(view.flatColumnOrder)) view.flatColumnOrder = [];
+  if (!view.flatColumnFilters || typeof view.flatColumnFilters !== "object"
+      || Array.isArray(view.flatColumnFilters)) view.flatColumnFilters = {};
+  if (typeof view.flatFreezeColumns !== "boolean") {
+    view.flatFreezeColumns = true;
+  }
   view.run = (view.run || 0) + 1;
   view.controller?.abort();
   view.controller = null;
@@ -175,6 +264,23 @@ function pvSyncButtons(view) {
     collapse.title = flat
       ? "Not available in Flat — the sheet lists leaf rows without groups" : "";
   }
+  const panel = $(view.ids.panel);
+  if (panel) {
+    panel.hidden = !flat;
+    panel.textContent = view.flatPanel ? "Table" : "Panel";
+    panel.setAttribute("aria-pressed", String(Boolean(view.flatPanel)));
+    panel.title = view.flatPanel
+      ? "Show the Excel-style table again"
+      : "Browse the filtered rows one at a time in a panel";
+  }
+}
+
+function pvTogglePanel(view) {
+  if (view.density !== "flat") return;
+  view.flatPanel = !view.flatPanel;
+  setFlatPanelPreference(view.flatPanel);
+  pvSyncButtons(view);
+  pvRender(view);
 }
 
 async function pvToggle(view, row) {
@@ -223,6 +329,35 @@ async function pvExpandAll(view, force = false) {
   pvSyncButtons(view);
   const cancelled = () => run !== view.run || pageId !== pageRequestId;
   try {
+    // Every product page can load every level in one bulk request derived from
+    // the same cached aggregation. The old path issued one request per region,
+    // branch or subgroup; a 10k-product catalogue made Flat unusable. The
+    // matrix and the product drill expose the same /tree contract.
+    {
+      try {
+        const tree = await pvRequest(view, null, null, controller.signal, "/tree");
+        if (cancelled()) return false;
+        for (const [key, payload] of Object.entries(tree.levels || {})) {
+          view.children.set(key, payload);
+        }
+        let changed = true;
+        while (changed) {
+          changed = false;
+          for (const row of pvFlatten(view)) {
+            const key = pvNodeKey(row.level, row.code);
+            if (row.has_children && !view.expanded.has(key)) {
+              view.expanded.add(key);
+              changed = true;
+            }
+          }
+        }
+        pvRender(view);
+        return !cancelled();
+      } catch (err) {
+        if (err?.name === "AbortError") return false;
+        // An older backend may not expose /tree: fall back to batched loads.
+      }
+    }
     for (let pass = 0; pass < 3; pass += 1) {
       if (cancelled()) return false;
       const rows = pvFlatten(view);
@@ -348,6 +483,7 @@ function pvApplySort(view, key) {
     dir: current.key === key ? -current.dir : -1,
   };
   pvRender(view);
+  if (view.density === "flat") pvPreferences(view).markDirty();
 }
 
 function pvHeaderSpecCell(view, cell) {
@@ -421,11 +557,23 @@ function pvFlatGroupStarts(view) {
     .map((cell) => cell.sort));
 }
 
+function pvFlatFilteredRows(view, rows) {
+  let filtered = rows;
+  const query = view.query.trim().toLowerCase();
+  if (query) {
+    filtered = filtered.filter((row) =>
+      `${row.name} ${row.code} ${row.subtitle} ${row.pathText}`
+        .toLowerCase().includes(query));
+  }
+  return pvColumnTools(view).filterRows(
+    filtered, view.flatColumnFilters || {});
+}
+
 function pvFlatLeafRows(view, filtered = true) {
   const allRows = pvFlatten(view);
   const byKey = new Map(allRows.map(
     (row) => [pvNodeKey(row.level, row.code), row]));
-  let rows = allRows.filter((row) => !row.has_children).map((row) => {
+  const rows = allRows.filter((row) => !row.has_children).map((row) => {
     const path = [];
     let parentKey = row.parentKey;
     while (parentKey && parentKey !== "root") {
@@ -436,37 +584,16 @@ function pvFlatLeafRows(view, filtered = true) {
     }
     return { ...row, pathText: path.join(" ") };
   });
-  const query = filtered ? view.query.trim().toLowerCase() : "";
-  if (query) {
-    rows = rows.filter((row) =>
-      `${row.name} ${row.code} ${row.subtitle} ${row.pathText}`
-        .toLowerCase().includes(query));
-  }
-  return pvArrange(view, rows);
+  const arranged = pvArrange(view, rows);
+  return filtered ? pvFlatFilteredRows(view, arranged) : arranged;
 }
 
 function pvSelectRow(row, extend = false) {
-  const max = pvMaxCell();
-  if (!max.cols) return;
-  if (extend && pvSelection.anchor) {
-    pvSelection.focus = { row, col: max.cols - 1 };
-  } else {
-    pvSelection.anchor = { row, col: 0 };
-    pvSelection.focus = { row, col: max.cols - 1 };
-  }
-  pvApplySelection();
+  pvGrid.selectRow(row, extend);
 }
 
 function pvSelectColumn(col, extend = false) {
-  const max = pvMaxCell();
-  if (!max.rows) return;
-  if (extend && pvSelection.anchor) {
-    pvSelection.focus = { row: max.rows - 1, col };
-  } else {
-    pvSelection.anchor = { row: 0, col };
-    pvSelection.focus = { row: max.rows - 1, col };
-  }
-  pvApplySelection();
+  pvGrid.selectColumn(col, extend);
 }
 
 function pvFlatHeaderCell(view, column, groupStarts) {
@@ -477,10 +604,15 @@ function pvFlatHeaderCell(view, column, groupStarts) {
   const label = view.detail === "subgroup" && column.label.includes(" · ")
     ? column.label.split(" · ").pop() : column.label;
   th.textContent = drillColumnHeader({ ...column, label });
+  if (view.density === "flat") pvColumnTools(view).decorateHeader(th, column);
   if (column.description) th.title = column.description;
   if (groupStarts.has(column.key)) th.classList.add("pv-level-group");
-  if (column.key === "code") th.classList.add("flat-pin-code");
-  if (column.key === "name") th.classList.add("flat-pin-name");
+  if (view.flatFreezeColumns && column.key === "code") {
+    th.classList.add("flat-pin-code");
+  }
+  if (view.flatFreezeColumns && column.key === "name") {
+    th.classList.add("flat-pin-name");
+  }
   const arrow = document.createElement("span");
   arrow.className = "arrow";
   arrow.textContent = view.sort.key === column.key
@@ -500,17 +632,242 @@ function pvFlatStatusRow(tbody, columns, message) {
   tbody.appendChild(tr);
 }
 
+// Flat rows are a windowed sheet, exactly like the hierarchy drill. The fixed
+// geometry must match the stylesheet; every flat row is 21px high and the two
+// sticky header rows add up to 38px. A 10k-row product or matrix Flat report
+// therefore mounts roughly one screen of cells, not 10k × column cells.
+const PV_FLAT_ROW_HEIGHT = 21;
+const PV_FLAT_HEADER_HEIGHT = 38;
+const PV_FLAT_OVERSCAN = 10;
+let pvFlatState = null;
+let pvFlatFrame = 0;
+let pvFlatResizeObserver = null;
+
+function pvUpdateFlatSummary(view, rows, allRows) {
+  const period = view.root.period
+    ? `${monthLabel(view.root.period.from)} – ${monthLabel(view.root.period.to)}`
+    : "";
+  const sub = $(view.ids.sub);
+  if (sub) {
+    const label = view.flatLoading ? "Loading leaf rows…"
+      : `${rows.length} of ${allRows.length} leaf rows · ${period}`;
+    sub.textContent = label
+      + (view.root.reporting_context?.as_of
+        ? ` · as of ${view.root.reporting_context.as_of}` : "") + scopeNote();
+  }
+  const hint = $(view.ids.hint);
+  if (hint) {
+    const mode = view.flatPanel ? "Panel" : "Flat";
+    hint.textContent = view.flatLoading
+      ? `${mode} · loading all rows`
+      : view.query || Object.keys(view.flatColumnFilters || {}).length
+        ? `${mode} · filtered · ${rows.length} rows`
+        : `${mode} · ${rows.length} rows`;
+  }
+}
+
+function pvFlatSpacer(height, columnCount) {
+  const tr = document.createElement("tr");
+  tr.className = "flat-spacer";
+  tr.setAttribute("aria-hidden", "true");
+  const td = document.createElement("td");
+  td.colSpan = columnCount;
+  td.style.height = `${Math.max(0, height)}px`;
+  tr.appendChild(td);
+  return tr;
+}
+
+function pvFlatRow(view, row, rowIndex, columns, groupStarts) {
+  const tr = document.createElement("tr");
+  tr.className = `drill-row drill-row-${PV_CLASS[row.level] || "advisor"}`;
+  tr.dataset.row = String(rowIndex);
+  tr.dataset.key = pvNodeKey(row.level, row.code);
+  tr.__pvCells = row.cells;
+  tr.__pvRow = row;
+  const number = document.createElement("th");
+  number.className = "flat-rownum";
+  number.scope = "row";
+  number.dataset.row = String(rowIndex);
+  number.textContent = String(rowIndex + 1);
+  number.title = `Select row ${rowIndex + 1}`;
+  number.setAttribute("aria-label", `Select row ${rowIndex + 1}`);
+  number.addEventListener("click", (event) => {
+    event.preventDefault();
+    pvSelectRow(rowIndex, event.shiftKey);
+  });
+  tr.appendChild(number);
+  const flatRow = { ...row, depth: 0, has_children: false };
+  columns.forEach((column, columnIndex) => {
+    const td = pvCellNode(column, row.cells, flatRow, columnIndex);
+    if (groupStarts.has(column.key)) td.classList.add("pv-level-group");
+    tr.appendChild(td);
+  });
+  return tr;
+}
+
+function pvRenderFlatBody(force = false) {
+  const state = pvFlatState;
+  if (!state) return;
+  const { view, host, tbody, columns, rows, groupStarts } = state;
+  const rowCount = rows.length;
+  if (!rowCount) {
+    if (!force && state.empty) return;
+    state.empty = true;
+    state.start = 0;
+    state.end = 0;
+    const message = view.query || Object.keys(view.flatColumnFilters || {}).length
+      ? "No product or organization member matches the filter."
+      : "No leaf rows in your scope.";
+    const status = document.createElement("tbody");
+    pvFlatStatusRow(status, columns, message);
+    tbody.replaceChildren(...status.childNodes);
+    return;
+  }
+  state.empty = false;
+  const scrollTop = Math.max(0, host.scrollTop);
+  const viewport = Math.max(PV_FLAT_ROW_HEIGHT,
+    host.clientHeight - PV_FLAT_HEADER_HEIGHT);
+  const first = Math.min(rowCount - 1,
+    Math.floor(scrollTop / PV_FLAT_ROW_HEIGHT));
+  const visible = Math.ceil(viewport / PV_FLAT_ROW_HEIGHT);
+  const start = Math.max(0, first - PV_FLAT_OVERSCAN);
+  const end = Math.min(rowCount, first + visible + PV_FLAT_OVERSCAN);
+  if (!force && start === state.start && end === state.end) {
+    if (pvSelection.anchor) pvApplySelection();
+    return;
+  }
+  state.start = start;
+  state.end = end;
+  const fragment = document.createDocumentFragment();
+  if (start > 0) {
+    fragment.appendChild(pvFlatSpacer(
+      start * PV_FLAT_ROW_HEIGHT, columns.length + 1));
+  }
+  for (let index = start; index < end; index += 1) {
+    fragment.appendChild(pvFlatRow(
+      view, rows[index], index, columns, groupStarts));
+  }
+  if (end < rowCount) {
+    fragment.appendChild(pvFlatSpacer(
+      (rowCount - end) * PV_FLAT_ROW_HEIGHT, columns.length + 1));
+  }
+  tbody.replaceChildren(fragment);
+  pvApplySelection();
+}
+
+function pvScheduleFlatBody() {
+  if (pvActiveView?.density !== "flat" || !pvFlatState) return;
+  if (pvFlatFrame) return;
+  pvFlatFrame = requestAnimationFrame(() => {
+    pvFlatFrame = 0;
+    pvRenderFlatBody(false);
+  });
+}
+
+function pvEnsureFlatCellVisible(row, col) {
+  if (pvActiveView?.density !== "flat" || !pvFlatState) return false;
+  const state = pvFlatState;
+  if (!state.rows.length) return false;
+  const host = state.host;
+  const rowTop = row * PV_FLAT_ROW_HEIGHT;
+  const rowBottom = rowTop + PV_FLAT_ROW_HEIGHT;
+  const viewTop = host.scrollTop + PV_FLAT_HEADER_HEIGHT;
+  const viewBottom = host.scrollTop + host.clientHeight;
+  let moved = false;
+  if (rowTop < viewTop) {
+    host.scrollTop = Math.max(0, rowTop - PV_FLAT_HEADER_HEIGHT);
+    moved = true;
+  } else if (rowBottom > viewBottom) {
+    host.scrollTop = Math.max(0, rowBottom - host.clientHeight);
+    moved = true;
+  }
+  if (moved || row < state.start || row >= state.end) {
+    pvRenderFlatBody(true);
+  }
+  return moved;
+}
+
+function pvPanelValue(column, row) {
+  const value = document.createElement("div");
+  value.className = "flat-panel-value";
+  if (!row) {
+    value.textContent = "—";
+    return value;
+  }
+  const raw = row.cells?.[column.key];
+  if (column.key === "name") {
+    const name = document.createElement("span");
+    name.className = "drill-name";
+    name.textContent = raw ?? "";
+    value.appendChild(name);
+    if (row.subtitle) {
+      const detail = document.createElement("small");
+      detail.textContent = row.subtitle;
+      value.appendChild(detail);
+    }
+    return value;
+  }
+  if (column.fmt !== "str") value.classList.add("is-num");
+  if (typeof raw === "number" && raw < 0) value.classList.add("is-neg");
+  value.textContent = formatDrillValue(raw, column.fmt);
+  return value;
+}
+
+function pvRenderPanel(view) {
+  const host = $(view.ids.grid);
+  if (!host || !view.root) return;
+  pvFlatState = null;
+  pvFlatResizeObserver?.disconnect();
+  pvFlatResizeObserver = null;
+  const columns = pvDisplayColumns(view);
+  const allRows = view.flatLoaded ? pvFlatLeafRows(view, false) : [];
+  const rows = view.flatLoaded ? pvFlatFilteredRows(view, allRows) : [];
+  view.panelIndex = renderFlatPanel(host, {
+    rows, columns,
+    index: view.panelIndex,
+    label: "Flat record panel",
+    title: (row) => row.name,
+    subtitle: (row) => [
+      PV_LEVEL[row.level] || row.level,
+      row.subtitle,
+      row.pathText,
+    ].filter(Boolean).join(" · "),
+    columnLabel: (column) => drillColumnHeader(column),
+    columnType: (column) => pvColumnTools(view).typeLabel(column),
+    sort: view.sort,
+    filters: view.flatColumnFilters,
+    renderValue: (column, row) => pvPanelValue(column, row),
+    onIndex: (index) => { view.panelIndex = index; },
+    onSort: (column) => pvApplySort(view, column.key),
+    onFilter: (button, column) => pvColumnTools(view).openPopover(button, column),
+    emptyTitle: view.flatLoading ? "Loading leaf rows" : "No leaf rows",
+    emptyMessage: !view.flatLoaded
+      ? (view.flatLoading
+        ? "Loading all leaf rows…"
+        : (view.flatError
+          ? `Could not load leaf rows: ${view.flatError}`
+          : "No leaf rows loaded. Switch to Compact and expand the tree."))
+      : (view.query || Object.keys(view.flatColumnFilters || {}).length
+        ? "No product or organization member matches the filter."
+        : "No leaf rows in your scope."),
+  });
+  pvUpdateFlatSummary(view, rows, allRows);
+}
+
 function pvRenderFlat(view) {
   const host = $(view.ids.grid);
   if (!host || !view.root) return;
   const scrollTop = host.scrollTop;
   const scrollLeft = host.scrollLeft;
-  const columns = view.root.columns || [];
+  const columns = pvDisplayColumns(view);
   const allRows = view.flatLoaded ? pvFlatLeafRows(view, false) : [];
-  const rows = view.flatLoaded ? pvFlatLeafRows(view) : [];
+  const rows = view.flatLoaded ? pvFlatFilteredRows(view, allRows) : [];
   const groupStarts = pvFlatGroupStarts(view);
+  pvFlatState = null;
   const table = document.createElement("table");
-  table.className = `grid dgrid-table drill-table product-grid is-flat ${view.tableClass}`;
+  table.className = `grid dgrid-table drill-table product-grid is-flat `
+    + `${view.tableClass}`
+    + (view.flatFreezeColumns ? "" : " is-unfrozen");
   table.tabIndex = 0;
   table.setAttribute("aria-label",
     "Excel-style product leaves. Row numbers and column letters select whole " +
@@ -548,8 +905,12 @@ function pvRenderFlat(view) {
       event.preventDefault();
       pvSelectColumn(index, event.shiftKey);
     });
-    if (column.key === "code") th.classList.add("flat-pin-code");
-    if (column.key === "name") th.classList.add("flat-pin-name");
+    if (view.flatFreezeColumns && column.key === "code") {
+      th.classList.add("flat-pin-code");
+    }
+    if (view.flatFreezeColumns && column.key === "name") {
+      th.classList.add("flat-pin-name");
+    }
     letterRow.appendChild(th);
   });
   const colRow = document.createElement("tr");
@@ -565,6 +926,12 @@ function pvRenderFlat(view) {
   table.appendChild(thead);
 
   const tbody = document.createElement("tbody");
+  table.appendChild(tbody);
+  host.innerHTML = "";
+  host.appendChild(table);
+  host.scrollTop = scrollTop;
+  host.scrollLeft = scrollLeft;
+
   if (!view.flatLoaded) {
     const message = view.flatLoading
       ? "Loading all leaf rows…"
@@ -572,63 +939,23 @@ function pvRenderFlat(view) {
         ? `Could not load leaf rows: ${view.flatError}`
         : "No leaf rows loaded. Switch to Compact and expand the tree.";
     pvFlatStatusRow(tbody, columns, message);
-  } else if (!rows.length) {
-    pvFlatStatusRow(tbody, columns, view.query
-      ? "No product or organization member matches the filter."
-      : "No leaf rows in your scope.");
-  } else {
-    rows.forEach((row, rowIndex) => {
-      const tr = document.createElement("tr");
-      tr.className = `drill-row drill-row-${PV_CLASS[row.level] || "advisor"}`;
-      tr.dataset.key = pvNodeKey(row.level, row.code);
-      tr.__pvCells = row.cells;
-      tr.__pvRow = row;
-      const number = document.createElement("th");
-      number.className = "flat-rownum";
-      number.scope = "row";
-      number.textContent = String(rowIndex + 1);
-      number.title = `Select row ${rowIndex + 1}`;
-      number.setAttribute("aria-label", `Select row ${rowIndex + 1}`);
-      number.addEventListener("click", (event) => {
-        event.preventDefault();
-        pvSelectRow(rowIndex, event.shiftKey);
-      });
-      tr.appendChild(number);
-      const flatRow = { ...row, depth: 0, has_children: false };
-      columns.forEach((column, columnIndex) => {
-        const td = pvCellNode(column, row.cells, flatRow, columnIndex);
-        if (groupStarts.has(column.key)) td.classList.add("pv-level-group");
-        tr.appendChild(td);
-      });
-      tbody.appendChild(tr);
-    });
+    pvUpdateFlatSummary(view, rows, allRows);
+    return;
   }
-  table.appendChild(tbody);
-  host.innerHTML = "";
-  host.appendChild(table);
-  host.scrollTop = scrollTop;
-  host.scrollLeft = scrollLeft;
-  pvApplySelection();
 
-  const period = view.root.period
-    ? `${monthLabel(view.root.period.from)} – ${monthLabel(view.root.period.to)}`
-    : "";
-  const sub = $(view.ids.sub);
-  if (sub) {
-    const label = view.flatLoading ? "Loading leaf rows…"
-      : `${rows.length} of ${allRows.length} leaf rows · ${period}`;
-    sub.textContent = label
-      + (view.root.reporting_context?.as_of
-        ? ` · as of ${view.root.reporting_context.as_of}` : "") + scopeNote();
+  pvFlatState = {
+    view, host, table, tbody, columns, rows, groupStarts,
+    start: -1, end: -1, empty: false,
+  };
+  pvRenderFlatBody(true);
+  pvFlatResizeObserver?.disconnect();
+  if (typeof ResizeObserver !== "undefined") {
+    pvFlatResizeObserver = new ResizeObserver(() => {
+      if (pvFlatState?.host === host) pvRenderFlatBody(false);
+    });
+    pvFlatResizeObserver.observe(host);
   }
-  const hint = $(view.ids.hint);
-  if (hint) {
-    hint.textContent = view.flatLoading
-      ? "Flat · loading all rows"
-      : view.query
-        ? `Flat · filtered · ${rows.length} rows`
-        : `Flat · ${rows.length} rows`;
-  }
+  pvUpdateFlatSummary(view, rows, allRows);
 }
 
 function pvSyncDensityButtons(view) {
@@ -668,6 +995,7 @@ function pvSetDensity(view, density) {
   view.density = next;
   pvDensityPreference = next;
   try { localStorage.setItem(PV_DENSITY_KEY, next); } catch { /* private mode */ }
+  pvPreferences(view).setVisible(next === "flat");
   pvSyncDensityButtons(view);
   pvSyncButtons(view);
   if (next === "flat") {
@@ -704,14 +1032,7 @@ function pvTable(view = pvActiveView) {
 }
 
 function pvSelectionBounds() {
-  const { anchor, focus } = pvSelection;
-  if (!anchor || !focus) return null;
-  return {
-    r1: Math.min(anchor.row, focus.row),
-    r2: Math.max(anchor.row, focus.row),
-    c1: Math.min(anchor.col, focus.col),
-    c2: Math.max(anchor.col, focus.col),
-  };
+  return pvGrid.bounds();
 }
 
 function pvApplySelection() {
@@ -720,9 +1041,11 @@ function pvApplySelection() {
   const bounds = pvSelectionBounds();
   const max = pvMaxCell();
   for (const tr of table.tBodies[0].rows) {
+    const row = tr.dataset.row !== undefined
+      ? Number(tr.dataset.row) : tr.sectionRowIndex;
+    if (!Number.isFinite(row)) continue;
     for (const td of tr.cells) {
       if (!td.dataset.col) continue;
-      const row = tr.sectionRowIndex;
       const col = Number(td.dataset.pvCol ?? td.cellIndex);
       const selected = Boolean(bounds)
         && row >= bounds.r1 && row <= bounds.r2
@@ -736,7 +1059,7 @@ function pvApplySelection() {
   for (const tr of table.tBodies[0].rows) {
     const gutter = tr.querySelector("th.flat-rownum");
     if (!gutter) continue;
-    const row = tr.sectionRowIndex;
+    const row = Number(gutter.dataset.row ?? tr.dataset.row);
     gutter.classList.toggle("is-selected", Boolean(bounds)
       && bounds.c1 === 0 && bounds.c2 === max.cols - 1
       && row >= bounds.r1 && row <= bounds.r2);
@@ -750,60 +1073,42 @@ function pvApplySelection() {
 }
 
 function pvSelectCell(row, col, extend = false) {
-  if (extend && pvSelection.anchor) {
-    pvSelection.focus = { row, col };
-  } else {
-    pvSelection.anchor = { row, col };
-    pvSelection.focus = { row, col };
-  }
-  pvApplySelection();
+  pvGrid.selectCell(row, col, extend);
 }
 
 function pvClearSelection(apply = true) {
-  pvSelection.anchor = null;
-  pvSelection.focus = null;
-  pvSelection.dragging = false;
-  if (apply) pvApplySelection();
+  pvGrid.clear(apply);
 }
 
 function pvMaxCell() {
+  if (pvActiveView?.density === "flat" && pvFlatState) {
+    return { rows: pvFlatState.rows.length, cols: pvFlatState.columns.length };
+  }
   const table = pvTable();
   const tbody = table?.tBodies[0];
-  if (!tbody?.rows.length) return { rows: 0, cols: 0 };
-  const rows = tbody.rows.length;
-  const cols = tbody.rows[0].querySelectorAll("td[data-pv-col]").length;
-  return { rows, cols };
+  const dataRows = [...(tbody?.rows || [])].filter(
+    (row) => row.querySelector("td[data-pv-col]"));
+  if (!dataRows.length) return { rows: 0, cols: 0 };
+  return {
+    rows: dataRows.length,
+    cols: dataRows[0].querySelectorAll("td[data-pv-col]").length,
+  };
 }
 
 function pvSelectAllCells() {
-  const max = pvMaxCell();
-  if (!max.rows || !max.cols) return;
-  pvSelection.anchor = { row: 0, col: 0 };
-  pvSelection.focus = { row: max.rows - 1, col: max.cols - 1 };
-  pvApplySelection();
-  pvTable()?.focus({ preventScroll: true });
+  pvGrid.selectAll();
 }
 
 function pvMoveSelection(deltaRow, deltaCol, extend = false) {
-  const max = pvMaxCell();
-  if (!max.rows || !max.cols) return;
-  if (!pvSelection.focus) {
-    pvSelectCell(0, 0);
-    return;
-  }
-  const next = {
-    row: Math.max(0, Math.min(max.rows - 1, pvSelection.focus.row + deltaRow)),
-    col: Math.max(0, Math.min(max.cols - 1, pvSelection.focus.col + deltaCol)),
-  };
-  if (!extend) pvSelection.anchor = { ...next };
-  pvSelection.focus = next;
-  const td = pvCellAt(next.row, next.col);
-  td?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  pvApplySelection();
+  pvGrid.move(deltaRow, deltaCol, extend);
 }
 
 function pvCellAt(row, col) {
-  const tr = pvTable()?.tBodies[0]?.rows[row];
+  const tbody = pvTable()?.tBodies[0];
+  if (!tbody) return null;
+  const tr = pvActiveView?.density === "flat"
+    ? tbody.querySelector(`tr[data-row="${row}"]`)
+    : tbody.rows[row];
   return tr?.querySelector(`td[data-pv-col="${col}"]`) || null;
 }
 
@@ -821,7 +1126,7 @@ async function pvCopySelection() {
   const view = pvActiveView;
   const table = pvTable(view);
   const tbody = table?.tBodies[0];
-  const columns = view?.root?.columns || [];
+  const columns = view ? pvDisplayColumns(view) : [];
   if (!bounds || !tbody || !columns.length) {
     showToast("Select cells first, then copy.");
     return false;
@@ -830,16 +1135,18 @@ async function pvCopySelection() {
   const header = columns.slice(bounds.c1, bounds.c2 + 1).map((column) => ({
     value: clean(drillColumnHeader(column)), numeric: false,
   }));
+  const flat = view.density === "flat" ? pvFlatState : null;
   const rows = [];
   for (let row = bounds.r1; row <= bounds.r2; row += 1) {
-    const tr = tbody.rows[row];
-    const cells = tr?.__pvCells;
+    const tr = flat ? null : tbody.rows[row];
+    const cells = flat ? flat.rows[row]?.cells : tr?.__pvCells;
     if (!cells) continue;
+    const sourceRow = flat ? flat.rows[row] : tr?.__pvRow;
     const line = [];
     for (let col = bounds.c1; col <= bounds.c2; col += 1) {
       const column = columns[col];
       if (!column) continue;
-      const value = clean(pvCopyValue(column, cells, tr.__pvRow));
+      const value = clean(pvCopyValue(column, cells, sourceRow));
       line.push({
         value,
         numeric: column.fmt !== "str" && value !== "",
@@ -969,82 +1276,20 @@ function pvWireSelection(view) {
   pvEnsureMenu();
   pvEnsureDocumentListeners();
   const host = $(view.ids.grid);
-  if (!host) return;
-  host.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || event.target.closest("button, input, a")) return;
-    const td = event.target.closest("td[data-col]");
-    if (!td) return;
-    const row = td.parentElement.sectionRowIndex;
-    const col = Number(td.dataset.pvCol ?? td.cellIndex);
-    if (event.shiftKey && pvSelection.anchor) {
-      pvSelection.focus = { row, col };
-    } else {
-      pvSelection.anchor = { row, col };
-      pvSelection.focus = { row, col };
-    }
-    pvSelection.dragging = true;
-    pvSelection.dragged = false;
-    pvApplySelection();
-    host.querySelector("table")?.focus({ preventScroll: true });
-    event.preventDefault();
-  });
-  host.addEventListener("pointermove", (event) => {
-    if (!pvSelection.dragging) return;
-    const td = event.target.closest("td[data-col]");
-    if (!td) return;
-    const row = td.parentElement.sectionRowIndex;
-    const col = Number(td.dataset.pvCol ?? td.cellIndex);
-    if (pvSelection.focus?.row === row && pvSelection.focus?.col === col) return;
-    pvSelection.focus = { row, col };
-    pvSelection.dragged = true;
-    pvApplySelection();
-  });
-  host.addEventListener("contextmenu", (event) => {
-    const td = event.target.closest("td[data-col]");
-    if (!td) return;
-    const row = td.parentElement.sectionRowIndex;
-    const col = Number(td.dataset.pvCol ?? td.cellIndex);
-    const bounds = pvSelectionBounds();
-    const inside = bounds && row >= bounds.r1 && row <= bounds.r2
-      && col >= bounds.c1 && col <= bounds.c2;
-    if (!inside) pvSelectCell(row, col);
-    event.preventDefault();
-    pvOpenMenu(event.clientX, event.clientY);
-  });
-  host.addEventListener("keydown", async (event) => {
-    const mod = event.ctrlKey || event.metaKey;
-    const key = event.key.toLowerCase();
-    if (mod && key === "c") {
-      if (pvSelection.anchor) {
-        event.preventDefault();
-        await pvCopySelection();
-      }
-    } else if (mod && key === "a") {
-      event.preventDefault();
-      pvSelectAllCells();
-    } else if (mod && key === "f") {
-      event.preventDefault();
-      const search = $(view.ids.search);
-      search?.focus();
-      search?.select();
-    } else if (event.key === "Escape") {
-      pvClearSelection();
-      pvCloseMenu();
-    } else if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
-      event.preventDefault();
-      const delta = {
-        ArrowUp: [-1, 0], ArrowDown: [1, 0],
-        ArrowLeft: [0, -1], ArrowRight: [0, 1],
-      }[event.key];
-      pvMoveSelection(delta[0], delta[1], event.shiftKey);
-    } else if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
-      event.preventDefault();
-      const focus = pvSelection.focus;
-      const td = focus ? pvCellAt(focus.row, focus.col) : null;
-      const rect = td?.getBoundingClientRect()
-        || pvTable()?.getBoundingClientRect();
-      if (rect) pvOpenMenu(rect.left + 8, rect.bottom + 4);
-    }
+  if (!host || host.dataset.pvWired === "1") return;
+  host.dataset.pvWired = "1";
+  host.addEventListener("scroll", () => {
+    if (pvActiveView?.density === "flat") pvScheduleFlatBody();
+  }, { passive: true });
+  pvGrid.wire(host, {
+    cellFromEvent: (event) => event.target.closest("td[data-col]"),
+    coordsFromCell: (td) => ({
+      row: Number(td.parentElement.dataset.row
+        ?? td.parentElement.sectionRowIndex),
+      col: Number(td.dataset.pvCol ?? td.cellIndex),
+    }),
+    preventDefaultOnPointerDown: true,
+    onEscape: () => pvCloseMenu(),
   });
 }
 
@@ -1106,9 +1351,17 @@ function pvRender(view) {
   pvClearSelection(false);
   pvCloseMenu();
   if (view.density === "flat") {
+    if (view.flatPanel) {
+      pvRenderPanel(view);
+      return;
+    }
     pvRenderFlat(view);
     return;
   }
+  pvFlatState = null;
+  pvFlatFrame = 0;
+  pvFlatResizeObserver?.disconnect();
+  pvFlatResizeObserver = null;
   const scrollTop = host.scrollTop;
   const scrollLeft = host.scrollLeft;
   // Render backend cells verbatim. Never sum child rows into a parent: parent
@@ -1187,33 +1440,41 @@ function pvRender(view) {
   }
 }
 
-function pvDownloadCsv(view) {
-  if (!view.root) return;
-  const flat = view.density === "flat";
-  const rows = flat
-    ? pvFlatLeafRows(view)
-    : pvFilter(view, pvFlatten(view));
-  const columns = view.root.columns || [];
-  const escape = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
-  const cellsFor = (cells) => columns.map((column) => cells?.[column.key]);
-  const lines = [["Level", ...columns.map((column) => drillColumnHeader(column))]
-    .map(escape).join(",")];
-  if (!flat && view.root.total?.cells) {
-    lines.push(["Total", ...cellsFor(view.root.total.cells)].map(escape).join(","));
-  }
-  for (const row of rows) {
-    lines.push([PV_LEVEL[row.level] || row.level, ...cellsFor(row.cells)]
-      .map(escape).join(","));
-  }
-  const blob = new Blob([lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${view.csvPrefix}_${state.asOf || "snapshot"}.csv`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+function pvExportHref(view, layout) {
+  const matrix = view.endpoint.endsWith("/matrix");
+  const base = matrix
+    ? "/api/product-drill/matrix/export/xlsb"
+    : "/api/product-drill/export/xlsb";
+  const params = new URLSearchParams();
+  if (matrix) params.set("detail", view.detail || "group");
+  if (state.from) params.set("from", state.from);
+  if (state.to) params.set("to", state.to);
+  if (state.asOf) params.set("as_of", state.asOf);
+  params.set("attribution", state.attribution);
+  params.set("layout", layout);
+  return `${base}?${params}`;
+}
+
+function pvRenderExport(view) {
+  const host = $(view.ids.export);
+  if (!host) return;
+  const matrix = view.endpoint.endsWith("/matrix");
+  renderExportControl(host, [
+    {
+      label: "XLSB",
+      description: matrix
+        ? "Styled report — all organization leaves"
+        : "Styled report — all products",
+      href: pvExportHref(view, "report"),
+      title: "Export the complete leaf table to XLSB with report styling",
+    },
+    {
+      label: "XLSB simple",
+      description: "Plain filterable table",
+      href: pvExportHref(view, "simple"),
+      title: "Export the complete leaf table to XLSB as a plain table",
+    },
+  ]);
 }
 
 function pvWire(view) {
@@ -1230,13 +1491,18 @@ function pvWire(view) {
   });
   $(view.ids.expand)?.addEventListener("click", () => void pvExpandAll(view));
   $(view.ids.collapse)?.addEventListener("click", () => pvCollapseAll(view));
-  $(view.ids.csv)?.addEventListener("click", () => pvDownloadCsv(view));
+  $(view.ids.panel)?.addEventListener("click", () => pvTogglePanel(view));
+  pvRenderExport(view);
   document.querySelectorAll("#custom-page .density-option").forEach((button) => {
     button.addEventListener("click", () => pvSetDensity(view, button.dataset.density));
   });
   pvWireSelection(view);
   pvSyncDensityButtons(view);
   pvSyncButtons(view);
+  const prefs = pvPreferences(view);
+  prefs.mount(document.querySelector("#custom-page .drill-toolbar"));
+  prefs.setVisible(view.density === "flat");
+  void prefs.load();
 }
 
 async function pvLoad(view) {
@@ -1272,19 +1538,18 @@ const productDrillView = {
   defaultSort: "amount",
   childLevels: { group: "subgroup", subgroup: "product", product: null },
   tableClass: "product-drill-grid",
-  csvPrefix: "product-drill",
   ariaLabel: "Product hierarchy. Click a group or subgroup to expand it.",
   ids: {
     grid: "product-drill-grid", sub: "product-drill-sub",
     hint: "product-drill-hint", search: "product-drill-search",
     expand: "product-drill-expand", collapse: "product-drill-collapse",
-    csv: "product-drill-csv",
+    export: "product-drill-export", panel: "product-drill-panel",
   },
   template: () => `<section class="card drill-report product-report">
     <div class="card-head"><div><h2>Product measures</h2>
       <div class="card-sub" id="product-drill-sub"></div></div>
       <div class="card-actions">
-        <button class="btn small" id="product-drill-csv" type="button">CSV</button>
+        <span id="product-drill-export"></span>
       </div>
     </div>
     <div class="drill-toolbar">
@@ -1293,6 +1558,8 @@ const productDrillView = {
       <span class="drill-hint" id="product-drill-hint"></span>
       <span class="drill-toolbar-spacer"></span>
       ${pvDensitySwitch()}
+      <button class="btn small flat-panel-toggle" id="product-drill-panel"
+        type="button" aria-pressed="false" hidden>Panel</button>
       <button class="btn small" id="product-drill-expand" type="button">Expand all</button>
       <button class="btn small" id="product-drill-collapse" type="button">Collapse all</button>
     </div>
@@ -1324,20 +1591,19 @@ const productMatrixView = {
   defaultSort: "total",
   childLevels: { region: "branch", branch: "advisor", advisor: null },
   tableClass: "product-matrix-grid",
-  csvPrefix: "product-mix",
   ariaLabel: "Organization hierarchy with booked value by product group. "
     + "Click a group or subgroup to expand it.",
   ids: {
     grid: "product-matrix-grid", sub: "product-matrix-sub",
     hint: "product-matrix-hint", search: "product-matrix-search",
     expand: "product-matrix-expand", collapse: "product-matrix-collapse",
-    csv: "product-matrix-csv",
+    export: "product-matrix-export", panel: "product-matrix-panel",
   },
   template: () => `<section class="card drill-report product-report">
     <div class="card-head"><div><h2>Product mix by organization</h2>
       <div class="card-sub" id="product-matrix-sub"></div></div>
       <div class="card-actions">
-        <button class="btn small" id="product-matrix-csv" type="button">CSV</button>
+        <span id="product-matrix-export"></span>
       </div>
     </div>
     <div class="drill-toolbar">
@@ -1346,6 +1612,8 @@ const productMatrixView = {
       <span class="drill-hint" id="product-matrix-hint"></span>
       <span class="drill-toolbar-spacer"></span>
       ${pvDensitySwitch()}
+      <button class="btn small flat-panel-toggle" id="product-matrix-panel"
+        type="button" aria-pressed="false" hidden>Panel</button>
       <button class="btn small" id="product-matrix-expand" type="button">Expand all</button>
       <button class="btn small" id="product-matrix-collapse" type="button">Collapse all</button>
     </div>
@@ -1386,19 +1654,18 @@ const productNestedView = {
   detail: "subgroup",
   childLevels: { region: "branch", branch: "advisor", advisor: null },
   tableClass: "product-matrix-grid product-matrix-detail",
-  csvPrefix: "product-nested",
   ariaLabel: "Organization hierarchy with booked value by product group and subgroup.",
   ids: {
     grid: "product-nested-grid", sub: "product-nested-sub",
     hint: "product-nested-hint", search: "product-nested-search",
     expand: "product-nested-expand", collapse: "product-nested-collapse",
-    csv: "product-nested-csv",
+    export: "product-nested-export", panel: "product-nested-panel",
   },
   template: () => `<section class="card drill-report product-report product-report-nested">
     <div class="card-head"><div><h2>Booked value by group and subgroup</h2>
       <div class="card-sub" id="product-nested-sub"></div></div>
       <div class="card-actions">
-        <button class="btn small" id="product-nested-csv" type="button">CSV</button>
+        <span id="product-nested-export"></span>
       </div>
     </div>
     <div class="drill-toolbar">
@@ -1407,6 +1674,8 @@ const productNestedView = {
       <span class="drill-hint" id="product-nested-hint"></span>
       <span class="drill-toolbar-spacer"></span>
       ${pvDensitySwitch()}
+      <button class="btn small flat-panel-toggle" id="product-nested-panel"
+        type="button" aria-pressed="false" hidden>Panel</button>
       <button class="btn small" id="product-nested-expand" type="button">Expand all</button>
       <button class="btn small" id="product-nested-collapse" type="button">Collapse all</button>
     </div>

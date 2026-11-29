@@ -36,6 +36,7 @@ async def drill(
     from_: str | None = Query(default=None, alias="from"),
     to: str | None = Query(default=None),
     fmt: str | None = Query(default=None, description="optional xlsx|xlsb download"),
+    layout: str = Query(default="simple", pattern="^(report|simple)$"),
     as_of: str | None = Query(default=None),
     attribution: str = Query(default="historical"),
     report_service: ReportService = Depends(get_report_service),
@@ -46,9 +47,9 @@ async def drill(
         raise HTTPException(400, f"target must be one of {sorted(reporting.DRILL_TARGETS)}")
     try:
         if fmt is not None:
-            result = await export_service.export_drill(report_id, target, key, fmt,
-                                                       from_, to, user, as_of,
-                                                       attribution)
+            result = await export_service.export_drill(
+                report_id, target, key, fmt, from_, to, user, as_of,
+                attribution, layout=layout)
             return FileResponse(
                 result.path,
                 media_type=result.media_type,

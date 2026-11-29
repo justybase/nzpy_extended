@@ -38,10 +38,8 @@ a global stylesheet change.
 | Sort | Sorts siblings inside each parent; client-side re-render, no request. |
 | Select cells | Click, drag or Shift-click a rectangle. Keyboard arrows extend the block with Shift; `Ctrl+A` selects all rows and columns currently in scope. In Flat, `Ctrl+Arrow` jumps to the table edge (Excel-style); add Shift to extend the selection to that edge. |
 | Copy | `Ctrl+C` copies the block as TSV and HTML with one column-header row, ready to paste into Excel. Values are the same raw numbers as the API; `(€)` and `(tys)` suffixes live in the header. |
-| Context menu | Copy, Select all, Expand all, Collapse all, **Export to Excel** (styled XLSB), Find and Clear selection. |
-| CSV | Exports the visible rows plus the total row (client-side; Flat omits the total and writes leaves only). If custom columns exist, they are included at the end; `tys` columns are divided by 1000 in the CSV. |
-| XLSB | Server-side `xlspy` workbook with the complete authorized hierarchy, independent of which rows are expanded. It has two visible sheets: **Hierarchy** (the complete tree, styled like the screen) and **Flat** (leaf rows only, no total), plus a hidden `Report info` sheet. Browser-only custom columns are not part of this contract. |
-| XLSB simple | The same rows as a plain filterable table with autosized columns; the Flat sheet is still included. |
+| Context menu | Copy, Select all, Expand all, Collapse all, **Export XLSB (styled)**, Find and Clear selection. |
+| Export | One split **Export** button with a download icon. The primary segment downloads the styled `XLSB`; the menu offers `XLSB simple`. Both workbooks contain the complete authorized hierarchy, independent of which rows are expanded, and two visible sheets: **Hierarchy** (the complete tree) and **Flat** (leaf rows only, no total), plus a hidden `Report info` sheet. Browser-only custom columns are not part of this contract. |
 | Row density | `Compact` (default), `Comfortable` or `Flat`. Compact/Comfortable only change padding and font size. Flat is the Excel-style sheet described below: it ignores grouping and lists only leaf rows. The choice is kept in the saved UI state. |
 | Default expansion | Region-scoped heads can start with their region open. The API returns an optional `default_expansion` policy; the browser applies it once before the first paint and offers an **Auto-expand** checkbox. The preference is remembered per browser. |
 
@@ -101,7 +99,7 @@ spells out the status bands (`On plan` ≥ 100%, `Watch` 95–99.9%, `Below plan
 
 `Progress` is a UI-only column: a number plus a battery gauge built from
 `attainment`. It repeats the status signal without relying on colour and does
-not change the API, CSV or workbook shape. The separate **Progress gallery**
+not change the API or workbook shape. The separate **Progress gallery**
 page demonstrates the same signal with twelve interchangeable treatments; the
 contract is in [`progress-gallery.md`](progress-gallery.md).
 
@@ -115,9 +113,9 @@ the window. The first pasted line is always the header row for the selected
 columns.
 
 The context menu is available on any cell and on the Flat row-number/column-
-letter headers. `Export to Excel` downloads the `xlsb` `report` layout with its
-`Hierarchy` and `Flat` sheets; the two toolbar buttons remain `XLSB` (styled) and
-`XLSB simple`.
+letter headers. `Export XLSB (styled)` downloads the `report` layout with its
+`Hierarchy` and `Flat` sheets; the toolbar exposes the same choice as one split
+**Export** control (`XLSB` primary, `XLSB simple` in the menu).
 
 ## Flat density and virtualisation
 
@@ -135,6 +133,21 @@ one-level API only if that endpoint is unavailable. `Expand all` / `Collapse
 all` stay in the toolbar but are disabled in Flat, and search matches a leaf
 through its own name/code or any ancestor (so searching `Dublin` returns the
 Dublin advisors).
+
+The Flat header controls are shared with every product sheet through
+`GridSelectionController` / `FlatColumnTools`: drag the `⋮⋮` grip to reorder
+columns, or click the funnel to filter one column (plain text, or numeric
+comparisons such as `>100`, `<=5`). A type badge (`DT`, `#`, `%`, `S`) and an
+active-filter marker sit in the same 20px header. Selection, `Ctrl+Arrow`
+edge jumps and `Ctrl+Shift+Arrow` extension use the same controller as the
+product pages.
+
+The Flat toolbar also has a layout picker. The signed-in user can save several
+named combinations of column order, filters, sort and the freeze choice, switch
+between them, and mark one as the report default so it opens automatically.
+`Clean` always restores the original order, no filters, frozen `Code`/`Name` and
+the report's default sort. Layouts are stored per user and report in
+`var/cache/mis_preferences`; see [`flat-preferences.md`](flat-preferences.md).
 
 The export and Flat payloads are built by `_HierarchyContext`. It loads the
 dimensions, sales and advisor-performance tables once, filters the current and
@@ -172,8 +185,8 @@ unchanged.
   blank rather than an error.
 - Up to eight custom columns are kept in `mis.ui.state.v1`, alongside the density
   and the other UI preferences. They survive reloads but never leave the browser.
-- CSV includes them; XLSB exports keep the standard server columns. Removing a
-  custom column uses the `×` next to its header label.
+- XLSB exports keep the standard server columns; custom columns are a
+  browser-only aid. Removing a custom column uses the `×` next to its header label.
 
 ## One-level API
 
@@ -235,16 +248,18 @@ attainment/MoM/share as percentage points (`95.2`), and the report layout only
 changes how they are displayed (`#,##0`, `0.0"%"`, `0.0`).
 
 Generation uses `xlspy` (`XlsbWriter`/`XlsxWriter`) in a worker thread, the same
-pattern as the other workbook downloads. The drill toolbar exposes both `XLSB`
-(styled) and `XLSB simple` (plain); the API accepts `xlsx` as well for parity.
-The grid context menu's **Export to Excel** entry downloads the styled XLSB.
+pattern as the other workbook downloads. The drill toolbar exposes one split
+**Export** control: `XLSB` (styled) is primary and `XLSB simple` (plain) is in
+the menu. The API accepts `xlsx` as well for parity, but no page advertises it.
+The grid context menu's **Export XLSB (styled)** entry downloads the styled
+workbook.
 
 ## Cache behaviour — why Netezza stays idle
 
 Three layers, each with an explicit invalidation boundary:
 
 1. **Table cache** — `CachedMISRepository` holds the seeded `MIS_*` tables in
-   RAM with a durable SQLite snapshot (`var/cache/mis_dashboard.sqlite3`). This
+   RAM with a durable diskcache snapshot (`var/cache/mis_tables`). This
    is unchanged by the drill section.
 2. **Derived RAM cache** — `ReportService` keeps hierarchy slices in a
    `TTLCache`, keyed by snapshot id, effective user scope, level, parent,
@@ -279,7 +294,7 @@ are cached per effective persona.
 
 ## Demo boundaries
 
-- `diskcache` uses SQLite files on the local filesystem: suitable for one
+- `diskcache` stores keyed values in local directories: suitable for one
   process, not a shared multi-node cache. A bank deployment should replace it
   with a shared, access-controlled cache and review persistence of scoped
   payloads.

@@ -83,7 +83,11 @@ group.
 
 Search filters the loaded organization rows and keeps ancestors visible.
 Sorting by a product column reorders siblings at every expanded level, locally.
-Expand all is cancellable with Collapse all; the pending requests are aborted.
+On the matrix pages Expand all loads every level in one bulk
+`GET /api/product-drill/matrix/tree` request derived from the same cached
+aggregation, instead of one request per region and branch (47 on the demo
+warehouse). Collapse all cancels it and aborts the pending request. The plain
+product drill still expands in bounded batches.
 
 ### Nested detail and the three-row header
 
@@ -118,7 +122,7 @@ derive a parent row from its children, and it does not reconcile the two:
   never rewrites the parent cells;
 - the total row is `root.total.cells`, not a client-side sum;
 - Flat mode lists leaf rows only and creates no aggregate rows;
-- CSV and clipboard copy read the same API cells.
+- the XLSB exports and clipboard copy read the same API cells.
 
 This is intentional. A group row may execute advanced logic against a
 different table or database than the children below it, and its values do not
@@ -144,6 +148,13 @@ code). The response envelope matches the organization drill: `level`, `parent`,
 `columns`, `groups`, `rows`, `total`, `period`, `comparison`, `freshness` and
 `reporting_context`.
 
+`GET /api/product-drill/tree?from=&to=&as_of=&attribution=`
+
+The bulk tree reads the product dimension and booked sales once and returns
+`rows` (groups) plus `levels` keyed by `group:CODE` and `subgroup:CODE`. Flat
+and Expand all use it instead of issuing one request per subgroup; a 10k-product
+catalogue is still a single server pass.
+
 `GET /api/product-drill/matrix?level=region|branch|advisor&parent=CODE&detail=group|subgroup&from=&to=&as_of=&attribution=`
 
 `parent` follows the same rules as the organization drill (`region` code for
@@ -152,7 +163,16 @@ returns `grp_*` columns. `detail=subgroup` returns `sg_*` columns plus
 `header_rows` for the three-row header. Both responses carry `code`, `name` and
 a `total` cell keyed `total`; the matrix never emits a foreign organization row.
 
-Both endpoints inherit the authenticated cookie dependency. The repository is
+The matrix tree endpoint (`GET /api/product-drill/matrix/tree`) returns the same
+contract for every organization level and also carries the root `rows`.
+
+`GET /api/product-drill/export/xlsb?layout=report|simple` and
+`GET /api/product-drill/matrix/export/xlsb?detail=group|subgroup&layout=report|simple`
+build the complete leaf table server-side from the same cached tree. `report`
+mirrors the Flat sheet (title, subtitle, frozen identity columns, number
+formats, status colours); `simple` is a plain filterable table for pivoting.
+
+The endpoints inherit the authenticated cookie dependency. The repository is
 wrapped by `ScopedMISRepository` for non-analyst personas, so a branch director
 only sees their branch and advisor sales; the matrix never emits a foreign
 organization row.
@@ -163,7 +183,9 @@ organization row.
 
 ```
 ("product",        version, snapshot, scope, level, parent, from, to, as_of, attribution)
+("product-tree",   version, snapshot, scope, from, to, as_of, attribution)
 ("product-matrix", version, snapshot, scope, level, parent, detail, from, to, as_of, attribution)
+("product-matrix-tree", version, snapshot, scope, detail, from, to, as_of, attribution)
 ```
 
 The same `TTLCache` and `DerivedDiskCache` used by the hierarchy drill persist
@@ -173,7 +195,7 @@ published. A warm restart serves the first click without querying Netezza.
 ## Frontend notes
 
 - `static/product-views.js` contains all three views. They share the lazy tree,
-  sorting, filtering, CSV, cell selection and expand/collapse code; the
+  sorting, filtering, cell selection, export and expand/collapse code; the
   difference is the API endpoint, level map, columns and — for the nested
   matrix — the `header_rows` grid.
 - The dense table reuses `.drill-report`, `.dgrid-*` and `.drill-row-*`, so the
@@ -185,18 +207,30 @@ published. A warm restart serves the first click without querying Netezza.
   Compact/Comfortable keep the lazy tree; Flat expands the tree once, lists
   only leaf rows (products or advisors) with a row-number gutter and column
   letters, and disables Expand/Collapse. The choice is saved in `localStorage`.
+  The Flat sheet uses the same `GridSelectionController` and `FlatColumnTools`
+  as the hierarchy drill: Ctrl+Arrow edge jumps, drag grips to reorder columns,
+  funnel filters with numeric comparisons, and per-column type badges.
+  Every product report has its own saved layouts (column order, filters, sort
+  and the freeze checkbox for `Code`/`Name`). The toolbar picker switches
+  between named layouts, can mark one as the report default, and always offers
+  the built-in `Default`/`Clean`; see
+  [`flat-preferences.md`](flat-preferences.md).
 - The nested matrix fixes each header row at 21px so the sticky offsets match
   the three `rowspan`/`colspan` levels. `Code` and `Name` remain frozen; the
   measure band, group row and subgroup row scroll together. Group starts carry
   a heavier rule than subgroup boundaries, so the vertical grid mirrors the
   grouping depth.
-- CSV exports the visible rows plus the total in Compact/Comfortable, and only
-  the visible leaf rows in Flat. Numbers stay raw and column labels include the
-  full `Group · Subgroup` context. The product pages deliberately have no XLSB
-  contract yet; the spreadsheet export remains on the hierarchy drill.
-- `Expand all` runs in batches of four and keeps its button visible. Collapse
-  all cancels an expansion immediately. Flat loads all slices in the same
-  bounded batches and shows a loading row while it works.
+- The shared **Export** control downloads the complete leaf table as styled
+  `XLSB` or plain `XLSB simple`; the workbook adds `Group`/`Subgroup` (product
+  drill) or `Region`/`Branch` (matrix) context columns so the Flat path is not
+  lost. Numbers stay raw and column labels include the full
+  `Group · Subgroup` context.
+- Flat loads all levels once through `/api/product-drill/tree` (product drill)
+  or `/api/product-drill/matrix/tree` (matrices), then virtualises the body:
+  only the visible window of rows is in the DOM, so a 10k-row sheet scrolls and
+  filters without mounting 10k × column cells. Older deployments without the
+  tree endpoint fall back to batches of four. Collapse all cancels an expansion
+  immediately.
 
 ## Demo boundaries
 

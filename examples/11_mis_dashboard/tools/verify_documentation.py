@@ -39,6 +39,8 @@ ADR_FILES = (
     "docs/adr/0005-backend-scope-authorization.md",
     "docs/adr/0006-demo-identity-boundary.md",
     "docs/adr/0007-api-contract-and-versioning.md",
+    "docs/adr/0008-diskcache-table-snapshot.md",
+    "docs/adr/0009-flat-layout-preferences.md",
 )
 
 MARKDOWN_LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")

@@ -265,3 +265,45 @@ async def test_export_drill_xlsx(repo: FakeRepository) -> None:
     finally:
         import os
         os.remove(result.path)
+
+async def test_report_layout_has_title_subtitle_and_frozen_identity(
+        repo: FakeRepository) -> None:
+    import zipfile
+    from pathlib import Path
+    from xlspy import ExcelReader
+
+    export_service = ExportService(ReportService(repo, ttl=60))
+    result = await export_service.export_report(
+        "loans", "synthetic", "xlsx", "2025-09", "2025-10", None,
+        layout="report")
+    try:
+        with ExcelReader(result.path) as reader:
+            rows = reader.read_all(reader.get_sheet_names()[0])
+        assert rows[0][0] == "Synthetic — Loans"
+        assert rows[2][0] == "Month"
+        assert len(rows) == 5  # title + subtitle + header + two months
+        with zipfile.ZipFile(result.path) as archive:
+            xml = archive.read("xl/worksheets/sheet1.xml").decode()
+        assert '<mergeCell ref="A1:F1"/>' in xml
+        assert '<mergeCell ref="A2:F2"/>' in xml
+        assert 'xSplit="2" ySplit="3" topLeftCell="C4"' in xml
+        assert '<autoFilter ref="A3:F' in xml
+    finally:
+        Path(result.path).unlink(missing_ok=True)
+
+
+async def test_simple_layout_has_no_title_band(repo: FakeRepository) -> None:
+    from xlspy import ExcelReader
+
+    export_service = ExportService(ReportService(repo, ttl=60))
+    result = await export_service.export_report(
+        "loans", "synthetic", "xlsb", "2025-09", "2025-10", None,
+        layout="simple")
+    try:
+        with ExcelReader(result.path) as reader:
+            rows = reader.read_all(reader.get_sheet_names()[0])
+        assert rows[0][0] == "Month"
+        assert len(rows) == 3
+    finally:
+        from pathlib import Path
+        Path(result.path).unlink(missing_ok=True)

@@ -166,6 +166,25 @@ async def test_product_matrix_columns_and_values(service: ReportService) -> None
     assert {row["code"] for row in advisors["rows"]} == {"P0001", "P0002"}
 
 
+async def test_product_matrix_tree_loads_each_source_table_once() -> None:
+    """Expand all must not re-aggregate the fact table for every branch."""
+    repo = FakeRepository(TABLES)
+    service = ReportService(repo, ttl=60)
+    tree = await service.product_matrix_tree(
+        "2025-09", "2025-10", FULL_USER, detail="subgroup")
+    assert set(tree["levels"]) == {
+        "region:RCEN", "region:RNOR", "branch:DUB01", "branch:BEL01",
+    }
+    assert [row["code"] for row in tree["levels"]["region:RCEN"]["rows"]] \
+        == ["DUB01"]
+    advisors = {row["code"]: row for row in
+                tree["levels"]["branch:DUB01"]["rows"]}
+    assert set(advisors) == {"P0001", "P0002"}
+    assert advisors["P0001"]["cells"]["sg_loans_cash_loans"] == 25000.0
+    assert tree["levels"]["branch:DUB01"]["parent"]["code"] == "DUB01"
+    assert repo.load_count == 6
+
+
 async def test_product_matrix_subgroup_detail_builds_three_level_header(
         service: ReportService) -> None:
     payload = await service.product_matrix_level(
@@ -218,3 +237,90 @@ async def test_product_matrix_respects_user_scope(service: ReportService) -> Non
     assert detailed["rows"][0]["cells"]["sg_investments_funds"] == 5000.0
     assert detailed["rows"][0]["cells"]["sg_loans_cash_loans"] == 0.0
     assert detailed["total"]["cells"]["total"] == 5000.0
+
+async def test_product_tree_bulk_contains_every_level(service: ReportService) -> None:
+    tree = await service.product_tree("2025-09", "2025-10", FULL_USER)
+    assert tree["level"] == "tree"
+    assert [row["code"] for row in tree["rows"]] == ["LOANS", "INVESTMENTS"]
+    assert tree["total"]["cells"]["amount"] == 50000.0
+
+    loans = tree["levels"]["group:LOANS"]
+    assert loans["level"] == "subgroup"
+    assert {row["code"] for row in loans["rows"]} == {
+        "CASH_LOANS", "MORTGAGE_LOANS"}
+    cash = tree["levels"]["subgroup:CASH_LOANS"]
+    assert cash["level"] == "product"
+    assert [row["code"] for row in cash["rows"]] == ["KRED_GOT"]
+    assert cash["rows"][0]["cells"]["amount"] == 25000.0
+    assert cash["rows"][0]["cells"]["share"] == 100.0
+    assert cash["rows"][0]["subtitle"] == "Loans · Cash loans"
+
+    funds = tree["levels"]["subgroup:FUNDS"]
+    assert [row["code"] for row in funds["rows"]] == ["INW_FUN"]
+
+
+async def test_product_tree_respects_user_scope(service: ReportService) -> None:
+    tree = await service.product_tree("2025-09", "2025-10", BRANCH_USER)
+    rows = {row["code"]: row for row in tree["rows"]}
+    assert rows["LOANS"]["cells"]["amount"] == 0.0
+    assert rows["INVESTMENTS"]["cells"]["amount"] == 5000.0
+    assert tree["total"]["cells"]["amount"] == 5000.0
+
+
+@pytest.mark.parametrize("view", ["product_drill", "product_matrix", "product_nested"])
+@pytest.mark.parametrize("layout", ["report", "simple"])
+async def test_product_export_contains_every_leaf(
+        view: str, layout: str, service: ReportService) -> None:
+    import os
+    from pathlib import Path
+    from xlspy import ExcelReader
+    from app.services.export_service import ExportService
+
+    export_service = ExportService(service)
+    result = await export_service.export_product(
+        view, "xlsb", "2025-09", "2025-10", FULL_USER, layout=layout)
+    try:
+        with ExcelReader(result.path) as reader:
+            names = reader.get_sheet_names()
+            rows = reader.read_all(names[0])
+        assert names[-1] == "Report info"
+        if layout == "report":
+            assert rows[2][:4] == (["Group", "Subgroup", "Code", "Name"]
+                                   if view == "product_drill"
+                                   else ["Region", "Branch", "Code", "Name"])
+            data = rows[3:]
+        else:
+            assert rows[0][:4] == (["Group", "Subgroup", "Code", "Name"]
+                                   if view == "product_drill"
+                                   else ["Region", "Branch", "Code", "Name"])
+            data = rows[1:]
+        if view == "product_drill":
+            assert {row[2] for row in data} == {"KRED_GOT", "KRED_HIP", "INW_FUN"}
+        else:
+            assert {row[2] for row in data} == {"P0001", "P0002", "P0003"}
+    finally:
+        Path(result.path).unlink(missing_ok=True)
+
+async def test_product_tree_handles_ten_thousand_products() -> None:
+    """The bulk tree must stay one pass for a 10k-product catalogue."""
+    products = [
+        [index, f"P{index:05d}", f"Product {index}", f"Group {index % 10}",
+         f"Subgroup {index % 50}", 0]
+        for index in range(1, 10_001)
+    ]
+    sales = [
+        [index, "2025-09-01", 1, 1, index, 1, 100_000 + index, 100.0, 1.0,
+         "BOOKED"]
+        for index in range(1, 10_001)
+    ]
+    tables = dict(TABLES)
+    tables["MIS_DIM_PRODUCT"] = (PRODUCT_COLS, products)
+    tables["MIS_FACT_SALES"] = (SALES_COLS, sales)
+    service = ReportService(FakeRepository(tables), ttl=60)
+    tree = await service.product_tree("2025-09", "2025-09", FULL_USER)
+    leaves = sum(
+        len(payload["rows"]) for key, payload in tree["levels"].items()
+        if key.startswith("subgroup:"))
+    assert leaves == 10_000
+    assert tree["total"]["cells"]["amount"] == sum(
+        row[7] for row in sales)

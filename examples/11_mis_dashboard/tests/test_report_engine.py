@@ -335,3 +335,44 @@ async def test_payload_cache_no_extra_repository_calls(repo: FakeRepository,
     calls = repo.load_count
     await service.drill("loans", "advisors", "DUB01", None, None)
     assert repo.load_count == calls
+
+async def test_movement_report_tolerates_a_branch_with_no_closing_row(
+        dataset) -> None:
+    """A branch missing the last month must not break retention math."""
+    cols = list(dataset["MIS_FACT_CUSTOMER_MOVEMENT"][0])
+    idx = {name: cols.index(name) for name in (
+        "movement_month", "branch_id", "customers_start",
+        "customers_new", "customers_lost", "customers_end")}
+    branch_ids = [row[0] for row in dataset["MIS_DIM_BRANCH"][1][:2]]
+
+    def movement(ym: str, branch: int, start: int, new: int,
+                 lost: int, end: int) -> list[object]:
+        row: list[object] = [None] * len(cols)
+        row[idx["movement_month"]] = f"{ym}-01"
+        row[idx["branch_id"]] = branch
+        row[idx["customers_start"]] = start
+        row[idx["customers_new"]] = new
+        row[idx["customers_lost"]] = lost
+        row[idx["customers_end"]] = end
+        return row
+
+    sparse = dict(dataset)
+    sparse["MIS_FACT_CUSTOMER_MOVEMENT"] = (
+        cols,
+        [
+            movement("2025-09", branch_ids[0], 100, 10, 5, 105),
+            movement("2025-10", branch_ids[0], 105, 8, 3, 110),
+            movement("2025-09", branch_ids[1], 80, 4, 2, 82),
+            # branch_ids[1] has no 2025-10 row at all.
+        ],
+    )
+    service = ReportService(FakeRepository(sparse), ttl=60)
+    payload = await service.build("clients", "2025-09", "2025-10", "branch")
+    columns = [c["key"] for c in payload["analytic"]["columns"]]
+    rows = [dict(zip(columns, row)) for row in payload["analytic"]["rows"]]
+    assert len(rows) == 2
+    missing = next(row for row in rows if row["start"] == 80)
+    assert missing["end"] == 0
+    assert missing["retention_pct"] is not None
+
+

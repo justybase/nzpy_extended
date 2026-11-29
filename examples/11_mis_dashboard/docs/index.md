@@ -19,6 +19,7 @@ controls required by a real reporting platform.
 | Understand ETL publication and cache recovery | [`cache.md`](cache.md) |
 | Understand the region/branch/advisor drill and its disk cache | [`hierarchy-drill.md`](hierarchy-drill.md) |
 | Understand the product drill and the organization × product matrices | [`product-drill.md`](product-drill.md) |
+| Save and switch per-user Flat layouts (order, filters, sort) | [`flat-preferences.md`](flat-preferences.md) |
 | Understand the progress treatments and their accessibility contract | [`progress-gallery.md`](progress-gallery.md) |
 | Understand authentication and row scope | [`authentication.md`](authentication.md) |
 | Read API and data contracts | [`contracts/README.md`](contracts/README.md) |

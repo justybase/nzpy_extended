@@ -39,9 +39,23 @@ error code, correlation ID, retry classification and safe user message.
 - `attribution` is `historical` or `current`.
 - `dim` is report-specific and is documented by the report registry.
 - `page` is one-based; ledger `page_size` is bounded by the route.
-- Export formats are `xlsx` and `xlsb` where supported.
+- Export formats are `xlsx` and `xlsb` where supported. The UI advertises only
+  `xlsb`, with `layout=report` (styled to mirror the grid) or `layout=simple`
+  (plain filterable table); `xlsx` remains for API parity.
 
 Exact accepted values and response models are generated in `openapi.json`.
+
+## User preferences
+
+`/api/preferences/flat` stores the signed-in user's Flat layouts. The user is
+always derived from the authentication cookie; a request cannot select another
+user. `Default` is built in, is returned even when persistence is disabled, and
+cannot be deleted or overwritten. A saved layout may be set as the report
+default, which makes it open automatically; deleting it or calling
+`DELETE /api/preferences/flat/default` clears that choice. Unknown report ids
+and invalid layout bodies return `422`. The preference store is separate from
+report caches, so cache refreshes do not remove layouts. See
+[`../flat-preferences.md`](../flat-preferences.md).
 
 ## Freshness metadata
 
@@ -53,7 +67,7 @@ control-table fields. Consumers must distinguish:
 - `stale`: freshness warning;
 - `control_error`: control query failure;
 - `refresh_error`: incomplete data refresh;
-- `persistent_error`: SQLite persistence problem.
+- `persistent_error`: diskcache persistence problem.
 
 Consumers must not treat `dataset_version` alone as proof that the newer data
 is being served.

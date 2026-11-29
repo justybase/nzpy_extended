@@ -295,3 +295,147 @@ async def build_level(cache: Any, level: str, parent: str | None,
         "period": {"from": from_ym, "to": to_ym},
         "comparison": {"from": prev_from, "to": prev_to},
     }
+
+
+async def build_tree(cache: Any, from_ym: str, to_ym: str) -> dict[str, Any]:
+    """Every product level in one payload for Flat and Expand all.
+
+    The level endpoint intentionally re-reads the dimensions for every request;
+    that keeps each payload authoritative. Walking a 10k-product catalogue one
+    subgroup at a time would repeat the fact-table scan hundreds of times, so
+    this bulk variant reads the product dimension and booked sales once and
+    rolls the shared maps up into group, subgroup and product rows.
+    """
+    if from_ym > to_ym:
+        raise ValueError("from must not be after to")
+
+    products = await _products(cache)
+    if not products:
+        raise ProductKeyNotFound("MIS_DIM_PRODUCT is empty")
+    subgroup_codes = _subgroup_codes(products)
+
+    groups: dict[str, list[dict[str, Any]]] = {}
+    subgroups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for product in products:
+        group = str(product.get("product_group") or "Unassigned")
+        subgroup = str(product.get("product_subgroup") or "Unassigned")
+        groups.setdefault(group, []).append(product)
+        subgroups.setdefault((group, subgroup), []).append(product)
+
+    current = await _sales_by_product(cache, from_ym, to_ym)
+    prev_from, prev_to = reporting.comparable_period(from_ym, to_ym)
+    previous = await _sales_by_product(cache, prev_from, prev_to)
+
+    def bucket(metrics: dict[int, dict[str, float]], product_id: int) -> dict[str, float]:
+        return metrics.get(product_id, {"amount": 0.0, "deals": 0.0,
+                                        "commission": 0.0})
+
+    def rollup(metrics: dict[int, dict[str, float]],
+               members: list[dict[str, Any]]) -> dict[str, float]:
+        ids = [int(p["product_id"]) for p in members
+               if p.get("product_id") is not None]
+        return _metrics(metrics, ids)
+
+    def payload(level: str, parent: dict[str, Any] | None,
+                rows: list[dict[str, Any]], total_cells: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "level": level,
+            "parent": parent,
+            "columns": [dict(column) for column in COLUMNS],
+            "groups": [dict(group) for group in GROUPS],
+            "rows": rows,
+            "total": {"cells": total_cells},
+            "period": {"from": from_ym, "to": to_ym},
+            "comparison": {"from": prev_from, "to": prev_to},
+        }
+
+    all_metrics = rollup(current, products)
+    all_previous = rollup(previous, products)["amount"]
+    catalog_total = round(all_metrics["amount"], 2)
+    catalog_cells = _cells("Total in scope", "", all_metrics,
+                           all_previous, catalog_total)
+    catalog_cells["share"] = 100.0 if products else None
+
+    levels: dict[str, dict[str, Any]] = {}
+    root_rows: list[dict[str, Any]] = []
+    for group, group_products in groups.items():
+        group_code = _group_code(group)
+        group_metrics = rollup(current, group_products)
+        group_previous = rollup(previous, group_products)["amount"]
+        group_total = round(group_metrics["amount"], 2)
+        group_subgroups = {
+            (g, subgroup): items
+            for (g, subgroup), items in subgroups.items() if g == group
+        }
+        subgroup_rows: list[dict[str, Any]] = []
+        for (_, subgroup), items in group_subgroups.items():
+            sg_code = subgroup_codes[(group, subgroup)]
+            sg_metrics = rollup(current, items)
+            sg_previous = rollup(previous, items)["amount"]
+            sg_total = round(sg_metrics["amount"], 2)
+
+            product_rows: list[dict[str, Any]] = []
+            for product in items:
+                product_name = str(
+                    product.get("product_name") or product.get("product_code") or "")
+                product_code = str(product.get("product_code") or "")
+                product_id = int(product["product_id"])
+                metrics = bucket(current, product_id)
+                cells = _cells(product_name, product_code, metrics,
+                               bucket(previous, product_id)["amount"], sg_total)
+                product_rows.append({
+                    "code": product_code, "name": product_name,
+                    "subtitle": f"{group} · {subgroup}",
+                    "level": "product", "has_children": False,
+                    "child_count": 0, "status": "neutral", "path": "",
+                    "cells": cells,
+                })
+            product_rows.sort(
+                key=lambda node: node["cells"]["amount"] or 0, reverse=True)
+            product_cells = _cells(
+                "Total in scope", "", sg_metrics, sg_previous, sg_total)
+            product_cells["share"] = 100.0 if product_rows else None
+            levels[f"subgroup:{sg_code}"] = payload(
+                "product", {"code": sg_code, "name": subgroup,
+                            "level": "subgroup"},
+                product_rows, product_cells)
+
+            cells = _cells(subgroup, sg_code, sg_metrics, sg_previous,
+                           group_total)
+            subgroup_rows.append({
+                "code": sg_code, "name": subgroup,
+                "subtitle": f"{len(items)} products",
+                "level": "subgroup", "has_children": True,
+                "child_count": len(items), "status": "neutral", "path": "",
+                "cells": cells,
+            })
+        subgroup_rows.sort(
+            key=lambda node: node["cells"]["amount"] or 0, reverse=True)
+        group_cells = _cells("Total in scope", "", group_metrics,
+                             group_previous, group_total)
+        group_cells["share"] = 100.0 if subgroup_rows else None
+        levels[f"group:{group_code}"] = payload(
+            "subgroup", {"code": group_code, "name": group, "level": "group"},
+            subgroup_rows, group_cells)
+
+        cells = _cells(group, group_code, group_metrics, group_previous,
+                       catalog_total)
+        root_rows.append({
+            "code": group_code, "name": group,
+            "subtitle": f"{len(group_subgroups)} subgroups · "
+                        f"{len(group_products)} products",
+            "level": "group", "has_children": True,
+            "child_count": len(group_subgroups), "status": "neutral",
+            "path": "", "cells": cells,
+        })
+    root_rows.sort(key=lambda node: node["cells"]["amount"] or 0, reverse=True)
+    return {
+        "level": "tree",
+        "rows": root_rows,
+        "levels": levels,
+        "columns": [dict(column) for column in COLUMNS],
+        "groups": [dict(group) for group in GROUPS],
+        "total": {"cells": catalog_cells},
+        "period": {"from": from_ym, "to": to_ym},
+        "comparison": {"from": prev_from, "to": prev_to},
+    }

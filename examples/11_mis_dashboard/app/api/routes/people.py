@@ -78,6 +78,7 @@ async def advisor_panel_export(
     code: str,
     fmt: str,
     as_of: str | None = None,
+    layout: str = Query(default="report", pattern="^(report|simple)$"),
     people_service: PeopleService = Depends(get_people_service),
     export_service: ExportService = Depends(get_export_service),
     user: SessionUser = Depends(get_current_user),
@@ -111,12 +112,23 @@ async def advisor_panel_export(
     # drop the hidden 'ym' sort key column, as report exports do
     columns = payload["columns"][1:]
     rows = [r[1:] for r in payload["rows"]]
-    path = await export_service.write_workbook_async(
-        fmt, f"Advisor ratings - {code}"[:31], columns, rows, meta_lines)
+    sheet_name = f"Advisor ratings - {code}"[:31]
+    subtitle = (f"{payload['info']['name']}   ·   {len(rows)} rows"
+                + (f"   ·   as of {as_of}" if as_of else ""))
+    if layout == "report":
+        path = await export_service.write_table_workbook_async(
+            fmt, sheet_name, columns, rows, meta_lines, layout=layout,
+            title=f"Advisor ratings — {code}", subtitle=subtitle,
+            freeze_columns=2)
+    else:
+        path = await export_service.write_workbook_async(
+            fmt, sheet_name, columns, rows, meta_lines)
+    suffix = "" if layout == "simple" else "_report"
     return FileResponse(
         path,
         media_type=MEDIA_TYPES[fmt],
-        filename=f"advisor_{code}_ratings{('_' + as_of) if as_of else ''}.{fmt}",
+        filename=(f"advisor_{code}_ratings"
+                  f"{('_' + as_of) if as_of else ''}{suffix}.{fmt}"),
         background=BackgroundTask(os.remove, path),
     )
 
@@ -128,6 +140,7 @@ async def cumulative_export(
     month: str,
     fmt: str,
     as_of: str | None = Query(default=None),
+    layout: str = Query(default="report", pattern="^(report|simple)$"),
     people_service: PeopleService = Depends(get_people_service),
     export_service: ExportService = Depends(get_export_service),
     user: SessionUser = Depends(get_current_user),
@@ -152,12 +165,21 @@ async def cumulative_export(
         ["Generated", dt.datetime.now().isoformat(timespec="seconds")],
             ["Data source", "cached ordinary MIS_* tables (ETL-versioned)"],
     ]
-    path = await export_service.write_workbook_async(
-        fmt, f"Cumulative {scope} - {code}"[:31], payload["columns"],
-        payload["rows"], meta_lines)
+    sheet_name = f"Cumulative {scope} - {code}"[:31]
+    subtitle = (f"{payload['info']['name']}   ·   {month}"
+                + (f"   ·   as of {as_of}" if as_of else ""))
+    if layout == "report":
+        path = await export_service.write_table_workbook_async(
+            fmt, sheet_name, payload["columns"], payload["rows"], meta_lines,
+            layout=layout, title=f"Cumulative {scope} — {code}",
+            subtitle=subtitle, freeze_columns=2)
+    else:
+        path = await export_service.write_workbook_async(
+            fmt, sheet_name, payload["columns"], payload["rows"], meta_lines)
+    suffix = "" if layout == "simple" else "_report"
     return FileResponse(
         path,
         media_type=MEDIA_TYPES[fmt],
-        filename=f"cumulative_{scope}_{code}_{as_of or month}.{fmt}",
+        filename=f"cumulative_{scope}_{code}_{as_of or month}{suffix}.{fmt}",
         background=BackgroundTask(os.remove, path),
     )

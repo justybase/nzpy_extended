@@ -72,7 +72,7 @@ HTTP request
     -> service
     -> MISRepository interface
     -> CachedMISRepository
-    -> RAM cache / SQLite snapshot / Netezza pool
+    -> RAM cache / diskcache snapshot / Netezza pool
 ```
 
 The application is assembled in `main.create_app()` during the FastAPI
@@ -96,11 +96,12 @@ control-table poller.
 | `app/services/ledger_service.py` | Large sales-detail join, filtering, sorting, paging and export rows | Unbounded HTTP response construction |
 | `app/services/people_service.py` | Advisor/branch views and cumulative personal results | Global process user state |
 | `app/services/cache_coordinator.py` | ETL-version polling, generation refresh and dependent-cache invalidation | Report calculations |
+| `app/services/flat_preferences.py` | Per-user, per-report Flat layout validation, report defaults, freeze flags, activation and diskcache persistence | Report data or row authorization |
 | `app/repositories/base.py` | Storage interface and fallback slice implementation | Concrete database credentials |
 | `app/repositories/cached.py` | RAM cache, lazy slices and persistent snapshot integration | HTTP status codes |
 | `app/repositories/scoped.py` | Backend row-level masking for a `SessionUser` | UI-only filtering |
 | `app/repositories/temporal.py` | As-of table shaping and current/historical attribution wrapper | Authentication decisions |
-| `app/repositories/sqlite_snapshot.py` | Local snapshot staging, validation and atomic activation | Netezza reads or report semantics |
+| `app/repositories/disk_snapshot.py` | Local snapshot staging, validation and atomic activation | Netezza reads or report semantics |
 | `app/schemas/` | Pydantic response contracts | Business data loading |
 | `app/core/roles.py` | Role sets, scope properties and capability flags | Query execution |
 | `app/db/pool.py` | Netezza pool creation and connection lifecycle | Cache invalidation |
@@ -168,7 +169,7 @@ The ETL publication identity is the immutable tuple:
 
 It is represented by `app.core.cache_types.DatasetVersion`. `generation_id`
 is a stable string derived from the same values and is used to associate lazy
-SQLite slices with one eager generation.
+diskcache slices with one eager generation.
 
 `MIS_CONTROL_DATASET_LOAD` is queried directly and is not placed in
 `Settings.table_names`. The application reads the latest row with the
@@ -178,19 +179,19 @@ row only after its complete load and quality checks are finished.
 This example deliberately does not add a per-table manifest. ETL owns row
 count, watermark, checksum, referential and business-quality checks; the
 application trusts the published generation contract and verifies the local
-SQLite snapshot structure before restoring it.
+diskcache snapshot structure before restoring it.
 
 ### Cache layers
 
 | Layer | Contents | Read order | Invalidation |
 |---|---|---|---|
 | RAM eager cache | Dimensions and regular facts | RAM, then Netezza on a cold load | Complete generation swap |
-| SQLite eager snapshot | Last complete eager generation | Startup restore only; reports still read RAM | Atomic replacement on generation commit |
-| RAM lazy cache | Requested performance-snapshot slices | RAM, then SQLite, then filtered Netezza query | Cleared on generation swap |
-| SQLite lazy slices | Requested slices tied to `generation_id` | Before a cold lazy query | Replaced with the active SQLite generation |
+| diskcache eager snapshot | Last complete eager generation | Startup restore only; reports still read RAM | Atomic replacement on generation commit |
+| RAM lazy cache | Requested performance-snapshot slices | RAM, then diskcache, then filtered Netezza query | Cleared on generation swap |
+| diskcache lazy slices | Requested slices tied to `generation_id` | Before a cold lazy query | Replaced with the active diskcache generation |
 | Derived service caches | Reports, people, temporal and ledger joins | Service-specific cache | Cleared by `CacheCoordinator` after a successful generation swap |
 
-RAM is the normal report-serving layer. SQLite is a restart/recovery layer and
+RAM is the normal report-serving layer. diskcache is a restart/recovery layer and
 is not a substitute for the reporting repository interface or the Netezza
 system of record.
 
@@ -199,9 +200,9 @@ system of record.
 ```text
 START
   |
-  +-- valid SQLite snapshot? -- no --> read eager tables from Netezza
+  +-- valid diskcache snapshot? -- no --> read eager tables from Netezza
   |                                      |
-  |                                      +--> stage SQLite generation
+  |                                      +--> stage diskcache generation
   |                                      +--> swap RAM generation
   |
   +-- yes --> restore eager tables to RAM
@@ -220,7 +221,7 @@ POLL
 ```
 
 The refresh order is important: load all eager tables into a replacement set,
-stage the SQLite file, activate the persistent file, swap the RAM cache and
+stage the diskcache directory, activate the persistent file, swap the RAM cache and
 clear derived caches. Never clear derived caches before the new complete
 generation is ready.
 
@@ -232,7 +233,7 @@ the last complete generation when:
 
 - the control table is unavailable;
 - a refresh fails for one or more eager tables;
-- the SQLite snapshot cannot be written but the RAM refresh succeeds; or
+- the diskcache snapshot cannot be written but the RAM refresh succeeds; or
 - the freshness-confirmation threshold has expired.
 
 The API must expose the reason through `control_error`, `refresh_error` or
@@ -374,7 +375,7 @@ slice key and document its persistence/invalidation behaviour.
 
 ### Change cache behaviour
 
-1. State whether the change affects RAM, SQLite, lazy slices, report payloads
+1. State whether the change affects RAM, diskcache, lazy slices, report payloads
    or derived service caches.
 2. Preserve generation atomicity and the old complete generation on failure.
 3. Pass `DatasetVersion` through wrappers and fake repositories.
@@ -414,7 +415,7 @@ Recommended focused tests after each type of change:
 | Change | Tests |
 |---|---|
 | Report calculation | `test_report_engine.py`, `test_report_service.py` |
-| Cache/version lifecycle | `test_cache_coordinator.py`, `test_sqlite_snapshot.py` |
+| Cache/version lifecycle | `test_cache_coordinator.py`, `test_disk_snapshot.py` |
 | API/authentication | `test_auth_api.py`, relevant route tests |
 | Roles and scope | `test_auth.py`, `test_session.py`, `test_ledger_people.py` |
 | Temporal/as-of rules | `test_temporal_mis.py`, `test_report_service.py` |
@@ -423,8 +424,8 @@ Recommended focused tests after each type of change:
 
 Live database tests must use a disposable database and explicit
 `NZ_DEV_*` credentials. Unit tests must not depend on source-code credentials,
-an existing SQLite file, or a running server. Do not commit `var/`, temporary
-SQLite files, generated exports, screenshots from ad-hoc runs or secrets.
+an existing diskcache directory, or a running server. Do not commit `var/`, temporary
+diskcache directories, generated exports, screenshots from ad-hoc runs or secrets.
 
 ## Operational checklist
 
@@ -440,6 +441,6 @@ Before treating an implementation as complete, verify:
 - [ ] status and error information is observable;
 - [ ] OpenAPI and data contracts are generated/validated;
 - [ ] production adaptation rows have owners and evidence criteria;
-- [ ] the SQLite directory access and retention policy match the target environment;
+- [ ] the diskcache directory access and retention policy match the target environment;
 - [ ] multi-worker deployment assumptions are documented before scaling out;
 - [ ] focused tests and the complete example suite pass.

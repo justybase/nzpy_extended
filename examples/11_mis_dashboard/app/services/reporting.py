@@ -509,13 +509,17 @@ def make_movement_analytic() -> Callable:
             ym = r[mi][:7]
             if not (from_ym <= ym <= to_ym):
                 continue
-            d = by_branch.setdefault(r[bi], [None, 0, 0, None])
+            # A branch can disappear from the movement fact before the end of
+            # the requested period (a closure, a scope change or sparse data).
+            # Its closing balance is then 0, not None: leaving it None made the
+            # retention calculation raise on `(end - new)`.
+            d = by_branch.setdefault(r[bi], [0, 0, 0, 0])
             if ym == from_ym:
-                d[0] = r[si]
-            d[1] += r[ni]
-            d[2] += r[li]
+                d[0] = r[si] or 0
+            d[1] += r[ni] or 0
+            d[2] += r[li] or 0
             if ym == to_ym:
-                d[3] = r[ei]
+                d[3] = r[ei] or 0
         data: list[list[Any]] = []
         for bid, (start, new, lost, end) in by_branch.items():
             b = maps["branches"].get(bid, {})

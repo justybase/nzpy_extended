@@ -15,6 +15,7 @@ from app.repositories.base import MISRepository
 from app.services.export_service import ExportService
 from app.services.auth_service import AuthService, InvalidToken
 from app.services.cache_coordinator import CacheCoordinator
+from app.services.flat_preferences import FlatPreferenceService
 from app.services.ledger_service import LedgerService
 from app.services.people_service import PeopleService
 from app.services.report_service import ReportService
@@ -60,6 +61,10 @@ def get_temporal_service(request: Request) -> TemporalMISService:
 
 def get_cache_coordinator(request: Request) -> CacheCoordinator:
     return request.app.state.cache_coordinator
+
+
+def get_flat_preferences(request: Request) -> FlatPreferenceService:
+    return request.app.state.flat_preferences
 
 
 async def get_current_user(request: Request,

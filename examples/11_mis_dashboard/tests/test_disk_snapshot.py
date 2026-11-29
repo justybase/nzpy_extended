@@ -1,4 +1,4 @@
-"""Tests for the durable SQLite cache generation."""
+"""Tests for the durable diskcache-backed table snapshot."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core.cache_types import DatasetVersion  # noqa: E402
 from app.repositories.cached import CachedMISRepository  # noqa: E402
-from app.repositories.sqlite_snapshot import SQLiteSnapshotStore  # noqa: E402
+from app.repositories.disk_snapshot import DiskSnapshotStore  # noqa: E402
 
 
 def generation(version: int = 1) -> DatasetVersion:
@@ -32,7 +32,7 @@ def generation(version: int = 1) -> DatasetVersion:
 
 
 async def activate(
-    store: SQLiteSnapshotStore,
+    store: DiskSnapshotStore,
     tables: dict[str, tuple[list[str], list[list[Any]]]],
     table_names: list[str],
     version: DatasetVersion,
@@ -42,8 +42,7 @@ async def activate(
 
 
 async def test_snapshot_round_trip(tmp_path: Path) -> None:
-    path = tmp_path / "mis-dashboard.sqlite3"
-    store = SQLiteSnapshotStore(path)
+    store = DiskSnapshotStore(tmp_path / "tables")
     tables = {
         "MIS_DIM_PRODUCT": (
             ["product_id", "product_name", "active"],
@@ -61,14 +60,14 @@ async def test_snapshot_round_trip(tmp_path: Path) -> None:
     assert restored["restored"] is True
     assert restored["generation"].token == generation().token
     assert restored["tables"] == tables
-    assert restored["metadata"]["MIS_DIM_PRODUCT"]["storage"] == "ram+sqlite"
+    assert restored["metadata"]["MIS_DIM_PRODUCT"]["storage"] == "ram+diskcache"
 
 
 async def test_snapshot_restore_does_not_block_the_event_loop(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    store = SQLiteSnapshotStore(tmp_path / "mis-dashboard.sqlite3")
+    store = DiskSnapshotStore(tmp_path / "tables")
     started = threading.Event()
     release = threading.Event()
 
@@ -86,24 +85,8 @@ async def test_snapshot_restore_does_not_block_the_event_loop(
     assert await task == {"restored": False, "reason": "missing"}
 
 
-async def test_staged_snapshot_has_private_permissions(tmp_path: Path) -> None:
-    path = tmp_path / "mis-dashboard.sqlite3"
-    store = SQLiteSnapshotStore(path)
-
-    staged = await store.stage_generation(
-        {"MIS_DIM_PRODUCT": (["id"], [[1]])},
-        ["MIS_DIM_PRODUCT"],
-        generation(),
-    )
-    try:
-        assert staged.stat().st_mode & 0o777 == 0o600
-    finally:
-        await store.discard(staged)
-
-
 async def test_failed_staging_does_not_replace_active_snapshot(tmp_path: Path) -> None:
-    path = tmp_path / "mis-dashboard.sqlite3"
-    store = SQLiteSnapshotStore(path)
+    store = DiskSnapshotStore(tmp_path / "tables")
     table_names = ["MIS_DIM_PRODUCT"]
     original = {"MIS_DIM_PRODUCT": (["id"], [[1]])}
     await activate(store, original, table_names, generation(1))
@@ -121,8 +104,7 @@ async def test_failed_staging_does_not_replace_active_snapshot(tmp_path: Path) -
 
 
 async def test_lazy_slice_round_trip_and_empty_marker(tmp_path: Path) -> None:
-    path = tmp_path / "mis-dashboard.sqlite3"
-    store = SQLiteSnapshotStore(path)
+    store = DiskSnapshotStore(tmp_path / "tables")
     tables = {"MIS_DIM_PRODUCT": (["id"], [[1]])}
     version = generation()
     await activate(store, tables, list(tables), version)
@@ -160,59 +142,25 @@ async def test_lazy_slice_round_trip_and_empty_marker(tmp_path: Path) -> None:
     ) == (columns, [])
 
 
-async def test_lazy_slice_retention_removes_evicted_rows(tmp_path: Path) -> None:
-    path = tmp_path / "mis-dashboard.sqlite3"
-    store = SQLiteSnapshotStore(path, max_lazy_slices=1)
+async def test_activating_new_generation_discards_the_old_one(tmp_path: Path) -> None:
+    store = DiskSnapshotStore(tmp_path / "tables")
     tables = {"MIS_DIM_PRODUCT": (["id"], [[1]])}
-    version = generation()
-    await activate(store, tables, list(tables), version)
-
-    columns = ["snapshot_date", "advisor_id"]
+    names = list(tables)
+    old, new = generation(1), generation(2)
+    await activate(store, tables, names, old)
     await store.write_lazy_slice(
-        version.generation_id,
-        "MIS_FACT_PERFORMANCE_SNAPSHOT",
-        "snapshot_date",
-        "2026-08-15",
-        columns,
-        [["2026-08-15", 7]],
+        old.generation_id, "MIS_FACT_PERFORMANCE_SNAPSHOT",
+        "snapshot_date", "2026-08-15", ["snapshot_date"], [["2026-08-15"]],
     )
-    await store.write_lazy_slice(
-        version.generation_id,
-        "MIS_FACT_PERFORMANCE_SNAPSHOT",
-        "snapshot_date",
-        "2026-08-14",
-        columns,
-        [["2026-08-14", 8]],
-    )
+    await activate(store, tables, names, new)
 
     assert await store.read_lazy_slice(
-        version.generation_id,
-        "MIS_FACT_PERFORMANCE_SNAPSHOT",
-        "snapshot_date",
-        "2026-08-15",
+        old.generation_id, "MIS_FACT_PERFORMANCE_SNAPSHOT",
+        "snapshot_date", "2026-08-15",
     ) is None
-    assert await store.read_lazy_slice(
-        version.generation_id,
-        "MIS_FACT_PERFORMANCE_SNAPSHOT",
-        "snapshot_date",
-        "2026-08-14",
-    ) == (columns, [["2026-08-14", 8]])
-
-    # Re-loading the evicted slice must not append a duplicate physical row.
-    await store.write_lazy_slice(
-        version.generation_id,
-        "MIS_FACT_PERFORMANCE_SNAPSHOT",
-        "snapshot_date",
-        "2026-08-15",
-        columns,
-        [["2026-08-15", 7]],
-    )
-    assert await store.read_lazy_slice(
-        version.generation_id,
-        "MIS_FACT_PERFORMANCE_SNAPSHOT",
-        "snapshot_date",
-        "2026-08-15",
-    ) == (columns, [["2026-08-15", 7]])
+    restored = await store.restore(names)
+    assert restored["generation"].version_no == 2
+    assert store.info()["persistent_disk_entries"] >= 1
 
 
 class FakeCursor:
@@ -272,14 +220,12 @@ class FakePool:
 async def test_repository_restores_eager_and_lazy_data_without_source_query(
         tmp_path: Path) -> None:
     pool = FakePool()
-    path = tmp_path / "mis-dashboard.sqlite3"
+    directory = tmp_path / "tables"
     version = generation()
-    repository = CachedMISRepository(
-        pool,
-        ["MIS_DIM_PRODUCT", "MIS_FACT_PERFORMANCE_SNAPSHOT"],
-        lazy_table_names={"MIS_FACT_PERFORMANCE_SNAPSHOT"},
-        sqlite_path=path,
-    )
+    names = ["MIS_DIM_PRODUCT", "MIS_FACT_PERFORMANCE_SNAPSHOT"]
+    kwargs = {"lazy_table_names": {"MIS_FACT_PERFORMANCE_SNAPSHOT"},
+              "disk_path": directory}
+    repository = CachedMISRepository(pool, names, **kwargs)
 
     result = await repository.refresh_all(version)
     assert result["persistent_committed"] is True
@@ -289,12 +235,7 @@ async def test_repository_restores_eager_and_lazy_data_without_source_query(
     )
     assert pool.query_count == 2
 
-    restored_repository = CachedMISRepository(
-        pool,
-        ["MIS_DIM_PRODUCT", "MIS_FACT_PERFORMANCE_SNAPSHOT"],
-        lazy_table_names={"MIS_FACT_PERFORMANCE_SNAPSHOT"},
-        sqlite_path=path,
-    )
+    restored_repository = CachedMISRepository(pool, names, **kwargs)
     restored = await restored_repository.restore_persisted()
     assert restored["restored"] is True
     assert await restored_repository.get_table("MIS_DIM_PRODUCT") == (["id"], [[1]])
@@ -308,15 +249,11 @@ async def test_repository_restores_eager_and_lazy_data_without_source_query(
 async def test_snapshot_status_keeps_persisted_generation_after_staging_failure(
         tmp_path: Path) -> None:
     pool = FakePool()
-    path = tmp_path / "mis-dashboard.sqlite3"
     repository = CachedMISRepository(
-        pool,
-        ["MIS_DIM_PRODUCT"],
-        sqlite_path=path,
-    )
+        pool, ["MIS_DIM_PRODUCT"], disk_path=tmp_path / "tables")
     await repository.refresh_all(generation(1))
 
-    async def fail_stage(*_args: Any) -> Path:
+    async def fail_stage(*_args: Any) -> str:
         raise RuntimeError("staging unavailable")
 
     repository._snapshot_store.stage_generation = fail_stage  # type: ignore[method-assign]

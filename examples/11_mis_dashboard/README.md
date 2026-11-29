@@ -2,7 +2,8 @@
 
 A complete example of an MIS-style (Management Information System) reporting
 dashboard for a bank's retail sales network. Built with **FastAPI**,
-**nzpy_extended**, **cachetools** and **xlspy** (XLSB/XLSX export).
+**nzpy_extended**, **cachetools** and **xlspy** (XLSB/XLSX export; the UI
+advertises XLSB styled and XLSB simple).
 
 Everything is in English: table names, columns, menu items, labels and the
 sample data (Irish cities and names).
@@ -44,8 +45,8 @@ app/
 │   └── export_service.py      xlspy workbook generation
 ├── repositories/              data access
 │   ├── base.py                MISRepository interface (ABC)
-│   ├── cached.py              RAM cache + durable SQLite snapshot coordination
-│   ├── sqlite_snapshot.py     atomic SQLite generation snapshots and lazy slices
+│   ├── cached.py              RAM cache + durable diskcache snapshot coordination
+│   ├── disk_snapshot.py     atomic diskcache generation snapshots and lazy slices
 │   ├── temporal.py            as-of cut-off + current/historical attribution
 │   └── scoped.py              row-level role masking (ScopedMISRepository)
 ├── schemas/                   Pydantic response models
@@ -62,7 +63,7 @@ never touch a database (`tests/test_report_service.py`).
 ## Important async boundary warning
 
 `async def` does **not** make the code inside it non-blocking. A synchronous
-SQLite call, `open()`/`Path.read_text()`, XLSX/XLSB generation, `time.sleep()` or
+diskcache call, `open()`/`Path.read_text()`, XLSX/XLSB generation, `time.sleep()` or
 a large pure-Python aggregation inside an `async def` route or service still
 blocks the one event loop that serves other requests. The application may look
 asynchronous while concurrent requests quietly queue behind one slow report.
@@ -115,7 +116,7 @@ references are kept separate:
   runbook.
 
 This repository contains a runnable example, not a production approval. Demo
-identity, credentials, seed data, default secrets, local SQLite persistence and
+identity, credentials, seed data, default secrets, local diskcache persistence and
 single-process assumptions are explicitly marked in the linked documentation.
 
 ## Features
@@ -147,12 +148,20 @@ Each report page offers:
 - **Analytic breakdown** — drill-down by branch / region / advisor / product / channel / campaign
 - **Row-level drill-through** — click any row of the analytic table to dig in:
   region → its branches, branch → its advisors, advisor → its individual sales
-  (each drill view is also downloadable as XLSX/XLSB)
-- **Charts** — trends, shares (doughnut), regional comparisons, top-N rankings (Chart.js)
-- **Downloads** — every table as **XLSX or XLSB** (generated on the backend with
-  `xlspy`, including a hidden "Report info" sheet), and every chart as **PNG or
-  PDF** (generated client-side straight from the rendered Chart.js canvas,
-  including an "All charts (PDF)" pack in the toolbar)
+  (each drill view is also downloadable as XLSB)
+- **Charts** - trends, shares (doughnut), regional comparisons, top-N rankings (Chart.js)
+- **Downloads** - every table as **XLSB**, in the styled `report` layout or the
+  plain filterable `XLSB simple` layout (generated on the backend with `xlspy`,
+  including a hidden "Report info" sheet), and every chart as **PNG or PDF**
+  (generated client-side straight from the rendered Chart.js canvas, including
+  an "All charts (PDF)" pack in the toolbar). The toolbar exposes one **Export**
+  button with a download icon; the split menu appears only when both layouts
+  are available.
+- **Cell selection** - every table is a spreadsheet surface: drag a rectangle,
+  Shift-click to extend, use arrows (including `Ctrl+Arrow` edge jumps in Flat),
+  `Ctrl+A`, `Ctrl+C` with headers, Escape, or the right-click Copy/Select
+  all/Clear menu. The same mechanics drive the ordinary report tables, the
+  ledger and the dense drill grids.
 
 Report KPIs also expose a comparable previous period, optional target and
 status (`good`, `warning`, `critical`), while the Overview adds a short,
@@ -213,7 +222,7 @@ advisor, product, channel, status), exact filters (product group, channel,
 status) and column sorting. The backend joins the cached tables once (keyed on
 the cache snapshot) and filters/sorts/paginates in memory — a page loads in
 ~40 ms after the first join. The filtered set (up to 100k rows) is
-downloadable as XLSX/XLSB.
+downloadable as styled or plain XLSB.
 
 ### Advisor performance panels
 
@@ -222,7 +231,7 @@ downloadable as XLSX/XLSB.
 initials, role, branch/region/city, hire date, tenure, status), a rating badge
 (1–5), score cards (sales, conversion, quality, activity), plan-attainment
 and score trend charts, and a monthly ratings table (plan vs achieved,
-attendance %, rating, note) — downloadable as XLSX/XLSB. The selected
+attendance %, rating, note) - downloadable as styled or plain XLSB. The selected
 `as_of` snapshot cuts current-month achieved sales and hides future rating
 months. Data comes from the new `MIS_FACT_ADVISOR_PERF` table.
 
@@ -241,11 +250,11 @@ controls hidden) — exactly what prints is what you see.
 `Hierarchy drill` (menu → Organization) presents Region → Branch → Advisor
 inline in one compact table: the hierarchy columns stay pinned on the left, the
 measure columns are grouped under a two-level stacked header, and rows
-expand/collapse in place — the familiar BI drill path without the heavy client.
+expand/collapse in place - the familiar BI drill path without the heavy client.
 One click fetches exactly one level: child rows appear directly below their
 parent, while sorting, search and expand/collapse stay local. The table carries
 booked value, plan, attainment, MoM, activity and quality at every grain, with a
-total row in the grouped densities and in their CSV export. A `Compact` / `Comfortable` / `Flat` switch changes
+total row in the grouped densities. A `Compact` / `Comfortable` / `Flat` switch changes
 presentation without leaving the report, and the choice is remembered: `Flat`
 is an Excel-style sheet with row numbers, column letters and a virtualised body
 so only the visible window of a long hierarchy is in the DOM. Flat ignores the
@@ -254,7 +263,7 @@ in one bulk request.
 
 Cells, whole rows and whole columns can be selected; `Ctrl+C` copies the block
 with its column headers, and the context menu offers copy, expand/collapse,
-find, clear selection and **Export to Excel** (the styled XLSB download). Header
+find, clear selection and **Export XLSB (styled)**. Header
 tooltips explain each business measure, and a quiet legend below the grid spells
 out the status bands and the Progress gauge.
 
@@ -262,13 +271,13 @@ An **+ Column** builder adds browser-side formulas over the numeric columns
 (`[Booked] / [Plan] * 100`, subtraction, brackets, parentheses). Typing `[`
 opens a column picker, and Number / Percent / EUR / Integer / Thousands (÷1000)
 formats cover the common ad-hoc views. These columns never reach the backend
-and are not part of the XLSB exports; they are saved with the UI state and are
-included in the client-side CSV. Two **XLSB** downloads render the complete authorized
-hierarchy (including collapsed nodes) server-side with `xlspy`: the styled
-report clones the screen (stacked header, level banding, frozen identity
-columns, coloured status), while the simple layout is one filterable table with
+and are not part of the XLSB exports; they are saved with the UI state. The
+**Export** split button offers two XLSB downloads that render the complete
+authorized hierarchy (including collapsed nodes) server-side with `xlspy`: the
+styled report clones the screen (stacked header, level banding, frozen identity
+columns, coloured status), while `XLSB simple` is one filterable table with
 autosized columns. Both workbooks add a second **Flat** sheet with advisor rows
-only, plus a hidden “Report info” sheet with the load context.
+only, plus a hidden "Report info" sheet with the load context.
 
 For region-scoped heads, the initial hierarchy can open automatically. The
 backend returns an optional `default_expansion` policy (`region` + code), and
@@ -292,7 +301,7 @@ Three complementary pages live next to the organization drill:
 - **Product drill** walks Group → Subgroup → Product with the same lazy
   one-level API and dense table language. It shows Booked, Deals, Avg ticket,
   Commission, Share and MoM, supports local search/sort and Expand all/Collapse
-  all, and exports the visible rows to CSV.
+  all, and exports the complete leaf table to **XLSB** or **XLSB simple**.
 - **Product × hierarchy** keeps the Region → Branch → Advisor tree but replaces
   the standard measure band with one booked-value column per product group plus
   an **All products** total. Every cell is scoped to the signed-in
@@ -309,12 +318,33 @@ drill and inherit role scoping from the masked repository. The contract is in
 [`docs/product-drill.md`](docs/product-drill.md).
 
 Each product page also offers `Compact`, `Comfortable` and `Flat` density.
-Flat expands the tree once, lists only leaf rows (products or advisors) in an
-Excel-style sheet with row numbers and column letters, and disables
-Expand/Collapse. Product tables support spreadsheet cell selection: drag a
-range, Shift-click, use arrow keys, Ctrl+A/Ctrl+C with headers, Escape, or the
-right-click Copy/Select all/Clear menu. CSV follows the active density: grouped
-rows plus total in Compact/Comfortable, visible leaves only in Flat.
+Flat loads every level in one bulk `GET /api/product-drill/tree` (or the matrix
+`/tree`) request, lists only leaf rows (products or advisors) in an Excel-style
+sheet with row numbers and column letters, and disables Expand/Collapse. The
+body is virtualised: a 10k-row sheet keeps only the visible window in the DOM.
+Product tables support spreadsheet cell selection: drag a range, Shift-click,
+use arrow keys, Ctrl+A/Ctrl+C with headers, Escape, or the right-click
+Copy/Select all/Clear menu. All Flat sheets share one mechanics module with the
+hierarchy drill, including Ctrl+Arrow edge jumps, drag-to-reorder column grips
+and per-column funnel filters. The shared **Export** control downloads the
+complete leaf table as styled `XLSB` or plain `XLSB simple`.
+
+In Flat, the toolbar's **Panel** toggle switches from the table to a
+newspaper-style record view: one row at a time, with every column shown as a
+label/value pair arranged in several columns. **First / Prev / Next / Last**
+and the left/right arrow keys (Home/End jump to the ends) walk the same
+filtered, sorted and reordered Flat snapshot. The funnel in each field edits
+that column's filter, the label above it sorts, and switching back to
+**Table** returns to the Excel-style sheet. The choice is remembered per
+browser.
+
+Flat layouts are durable and personal: column order, funnel filters, sort and
+the `Freeze` choice for `Code`/`Name` can be saved under several names for each
+report. One saved layout can be marked as the report default so it opens
+automatically, while the built-in `Clean`/`Default` always returns to the
+original order with no filters and frozen columns. Layouts are stored per
+signed-in user and report in `var/cache/mis_preferences` (diskcache), not in
+Netezza. See [`docs/flat-preferences.md`](docs/flat-preferences.md).
 
 Every row is backend-owned. The frontend never sums children into a parent, so
 a group row can use another table/database and does not need to reconcile with
@@ -359,7 +389,7 @@ The topbar **Format** selector offers:
   `en-IE`, anything else falls back to `NUMBER_LOCALE_DEFAULT`.
 
 The choice is stored in `localStorage` under `mis.numberLocale.v1` and applies
-to the next rendered page immediately. CSV and XLSB keep locale-neutral raw
+to the next rendered page immediately. XLSB exports keep locale-neutral raw
 numbers so Excel can apply its own regional settings; the display format is a
 browser concern.
 
@@ -392,7 +422,7 @@ selected effective persona controls business-data visibility.
 cached tables and filters the fact rows (sales, balances, client movement,
 campaign results, plans, advisor performance) by the signed-in user's scope —
 so overview, all sales reports, the sales ledger, drill-downs and every
-XLSX/XLSB export show only that user's data (report payloads are cached per
+XLSB export show only that user's data (report payloads are cached per
 user). A branch manager's Loans report contains just their branch; an
 advisor's ledger only their own sales; drilling into a foreign branch returns
 no rows. The report subtitle notes "data scoped to your …" when masking is
@@ -412,18 +442,18 @@ series line chart and a day table. Plans come from `MIS_FACT_BRANCH_PLAN`
 
 The user-facing requirement is: *do not query Netezza for every click*. The
 application keeps ordinary MIS tables in a bounded process-local LRU cache,
-with a durable SQLite snapshot used to survive process restarts, and uses the
+with a durable diskcache snapshot used to survive process restarts, and uses the
 ordinary `MIS_CONTROL_DATASET_LOAD` table only as a freshness signal.
 The larger `MIS_FACT_PERFORMANCE_SNAPSHOT` remains lazy: an equality predicate
 on `snapshot_date` is pushed to Netezza and only that slice is cached.
 
 At startup the application first validates and restores the latest complete
-SQLite snapshot into RAM. If its `PUBLISHED` `version_no` and `load_id` match
+diskcache snapshot into RAM. If its `PUBLISHED` `version_no` and `load_id` match
 the control table, no dataset table is read. If the snapshot is missing, older
-or invalid, all eager tables are loaded into a temporary set and written to a
-temporary SQLite file before the complete generation is activated. Lazy slices
-and all derived report/people/ledger/temporal caches are then cleared. The
-existing **Reload data** button uses the same path.
+or invalid, all eager tables are loaded into a new keyed generation and written
+to `diskcache`; the small `tables:active` pointer is moved only after the whole
+generation is present. Lazy slices and all derived report/people/ledger/temporal
+caches are then cleared. The existing **Reload data** button uses the same path.
 
 Derived hierarchy-drill slices get a second durable layer (`diskcache` under
 `var/cache/mis_derived`), keyed by the active generation and effective persona,
@@ -433,10 +463,10 @@ path clears it together with the other derived caches.
 If the control table or a refresh is unavailable, the last complete dataset
 continues to serve and the API/sidebar mark it as `stale`. After 24 hours
 without any successful freshness confirmation, the same warning is also
-raised. If SQLite cannot be written, the fresh RAM generation remains usable
+raised. If diskcache cannot be written, the fresh RAM generation remains usable
 and the persistent-cache error is exposed in status. The default snapshot path is
-`var/cache/mis_dashboard.sqlite3`; it can be changed or disabled with
-`NZ_CACHE_SQLITE_PATH`.
+`var/cache/mis_tables`; it can be changed or disabled with
+`NZ_CACHE_DISK_PATH`.
 
 Tunables (environment variables):
 
@@ -448,9 +478,11 @@ Tunables (environment variables):
 | `NZ_CACHE_MAX_UNCONFIRMED_SECONDS` | `86400` | stale-warning threshold |
 | `NZ_CACHE_DATASET_NAME` | `MIS_DASHBOARD` | logical ETL dataset name |
 | `NZ_CACHE_CONTROL_TABLE` | `MIS_CONTROL_DATASET_LOAD` | ordinary control table name |
-| `NZ_CACHE_SQLITE_PATH` | `var/cache/mis_dashboard.sqlite3` | durable local snapshot; empty disables it |
+| `NZ_CACHE_DISK_PATH` | `var/cache/mis_tables` | durable local snapshot; empty disables it |
 | `NZ_CACHE_DERIVED_DISK_PATH` | `var/cache/mis_derived` | diskcache directory for hierarchy-drill slices; empty disables it |
 | `NZ_CACHE_DERIVED_DISK_SIZE_MB` | `256` | size limit of the derived disk cache |
+| `NZ_CACHE_PREFERENCES_DISK_PATH` | `var/cache/mis_preferences` | per-user Flat layouts; empty disables saves but keeps `Clean` |
+| `NZ_CACHE_PREFERENCES_DISK_SIZE_MB` | `16` | size limit of the Flat layout store |
 
 ## Setup
 
@@ -556,28 +588,35 @@ produces identical numbers.
 | `GET /api/hierarchy-drill?level=region\|branch\|advisor&parent=&from=&to=&as_of=&attribution=` | one hierarchy level with scoped measures, groups and total |
 | `GET /api/hierarchy-drill/flat?from=&to=&as_of=&attribution=` | all leaf rows for the Excel-style Flat density in one response; no region/branch group rows |
 | `GET /api/product-drill?level=group\|subgroup\|product&parent=&from=&to=&as_of=&attribution=` | one product-hierarchy level with booked value, deals, average ticket, commission, share and MoM |
+| `GET /api/product-drill/tree?from=&to=&as_of=&attribution=` | every product level in one payload for Flat/Expand all; one pass over the product dimension and booked sales |
 | `GET /api/product-drill/matrix?level=region\|branch\|advisor&parent=&detail=group\|subgroup&from=&to=&as_of=&attribution=` | organization level with booked value per product group, or per subgroup with a three-row `header_rows` grid, plus an all-products total |
+| `GET /api/product-drill/export/xlsb?...&layout=report\|simple` | complete leaf product table as a styled or plain workbook |
+| `GET /api/product-drill/matrix/export/xlsb?detail=group\|subgroup&...&layout=report\|simple` | complete leaf organization table (product mix or nested detail) as a styled or plain workbook |
 | `GET /api/hierarchy-drill/export/{xlsx\|xlsb}?from=&to=&as_of=&attribution=&layout=report\|simple` | complete authorized hierarchy workbook (xlspy) in the styled `report` or plain `simple` layout; visible `Hierarchy` and `Flat` sheets plus hidden Report info |
 | `GET /api/league?as_of=&attribution=&level=advisor\|branch` | role-scoped league and its scoring rules |
 | `GET /api/quality?as_of=` | reporting gate and individual quality checks |
 | `GET /api/drill/{id}/{branches\|advisors\|sales}?key=CODE&from=&to=&as_of=&attribution=` | row-level drill-down |
-| `GET /api/drill/{id}/{target}?key=CODE&fmt=xlsx&as_of=&attribution=` | drill view as spreadsheet |
-| `GET /api/export/{id}/{synthetic\|analytic}/{xlsx\|xlsb}?from=&to=&dim=&as_of=&attribution=` | spreadsheet download |
+| `GET /api/drill/{id}/{target}?key=CODE&fmt=xlsb&layout=report\|simple&as_of=&attribution=` | drill view as spreadsheet |
+| `GET /api/export/{id}/{synthetic\|analytic}/{xlsx\|xlsb}?from=&to=&dim=&as_of=&attribution=&layout=report\|simple` | spreadsheet download |
 | `GET /api/ledger?from=&to=&as_of=&attribution=&q=&group=&channel=&status=&sort=&dir=&page=&page_size=` | paginated, filtered and temporally attributed sales detail |
-| `GET /api/ledger/export/{xlsx\|xlsb}?filters...` | filtered ledger as spreadsheet |
+| `GET /api/ledger/export/{xlsx\|xlsb}?filters...&layout=report\|simple` | filtered ledger as spreadsheet |
 | `GET /api/people/advisors` / `GET /api/people/branches` | picker lists |
 | `GET /api/people/advisors/{code}?as_of=` | advisor profile + ratings panel, cut at an exact snapshot (role-scoped, 403 outside scope) |
 | `GET /api/people/cumulative?scope=branch\|advisor&code=&month=&as_of=` | cumulative vs plan vs matching previous-month day (role-scoped) |
-| `GET /api/people/advisors/{code}/export/{fmt}` / `.../cumulative/export/{fmt}` | panel / cumulative spreadsheets (role-scoped) |
+| `GET /api/people/advisors/{code}/export/{fmt}?layout=report\|simple` / `.../cumulative/export/{fmt}?layout=report\|simple` | panel / cumulative spreadsheets (role-scoped) |
 | `GET /api/session/me` | compatibility alias for the authenticated session |
 | `POST /api/session/user` / `GET /api/session/users` | tester-only effective-persona switch and directory |
 | `POST /api/cache/refresh` | force full table reload and clear derived caches (technical roles) |
+| `GET/PUT/DELETE /api/preferences/flat` plus `/activate`, `/default`, `/reset` | per-user Flat layouts: order, filters, sort, frozen columns and report default |
 | `GET /api/status` | DB + pool + cache stats (authenticated users) |
 
 Report ids: `overview, loans, investments, insurance, current_accounts,
 ror_balances, savings_accounts, term_deposits, clients, penetration, campaigns`.
 
-Exports: reports that declare no analytic table (e.g. `overview`) answer
+Exports: the UI offers **XLSB** (styled `report` layout) and **XLSB simple**
+(plain filterable table) through one split **Export** control. The API keeps
+`xlsx` for backward compatibility, but no page advertises it. Reports that
+declare no analytic table (e.g. `overview`) answer
 `/api/export/{id}/analytic/...` with **400**; the UI hides those buttons.
 Sheet names are sanitized for Excel/XML (e.g. `&` → `and`), because xlspy does
 not escape them in the workbook's filter definitions.

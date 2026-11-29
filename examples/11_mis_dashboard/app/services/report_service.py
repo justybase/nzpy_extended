@@ -27,7 +27,7 @@ from app.services.derived_disk_cache import DerivedDiskCache
 # Bump when the derived payload shape changes (for example new column
 # descriptions) so an old disk entry is not served indefinitely.
 HIERARCHY_CACHE_VERSION = 3
-PRODUCT_CACHE_VERSION = 3
+PRODUCT_CACHE_VERSION = 4
 
 
 class ReportService:
@@ -535,6 +535,71 @@ class ReportService:
             await self._disk.set(disk_key, payload)
         return payload
 
+    async def product_tree(self, from_: str | None, to: str | None,
+                           user: SessionUser | None = None,
+                           as_of: str | None = None,
+                           attribution: str = "historical") -> dict[str, Any]:
+        """Every product level in one payload for Flat and Expand all.
+
+        The level endpoint is intentionally lazy; a 10k-product catalogue
+        would otherwise need one request per subgroup just to fill the Flat
+        sheet. The bulk tree reads the product dimension and booked sales once
+        and is cached exactly like a level payload.
+        """
+        if attribution not in ("historical", "current"):
+            raise ValueError("attribution must be 'historical' or 'current'")
+        audit: dict[str, Any] | None = None
+        if as_of is not None:
+            acols, arows = await self._repository.get_table("MIS_AUDIT_SNAPSHOT_LOAD")
+            audit = next((dict(zip(acols, row)) for row in arows
+                          if str(row[acols.index("snapshot_date")])[:10] == as_of), None)
+            if audit is None:
+                raise ValueError(f"Snapshot {as_of} is unavailable")
+            if (audit["status"] != "PASS"
+                    or str(audit["source_max_date"])[:10] != as_of):
+                raise ValueError(f"Snapshot {as_of} failed the reporting quality gate")
+            to = min(to or as_of[:7], as_of[:7])
+            if from_ is not None and from_ > to:
+                from_ = to
+
+        if from_ is None or to is None:
+            months = await reporting.available_months(self._repository)
+            if not months:
+                raise reporting.DataNotReady("MIS_FACT_SALES is empty — run: python seed.py")
+            from_ = from_ or months[0]
+            to = to or months[-1]
+        if from_ > to:
+            from_, to = to, from_
+
+        scope = user.code if user and not user.has_full_scope else "full"
+        snapshot_id = self._snapshot_id()
+        key = ("product-tree", PRODUCT_CACHE_VERSION, snapshot_id, scope,
+               from_, to, as_of, attribution)
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
+        disk_key = DerivedDiskCache.key(*key)
+        if self._disk is not None:
+            persisted = await self._disk.get(disk_key)
+            if persisted is not None:
+                self._cache[key] = persisted
+                return persisted
+        payload = await product_drill.build_tree(
+            self._repo_for(user, as_of, attribution), from_, to)
+        payload["freshness"] = self._freshness()
+        if as_of is not None and audit is not None:
+            data_through = str(audit["source_max_date"])[:10]
+            payload["reporting_context"] = {
+                "as_of": as_of, "data_through": data_through,
+                "load_id": audit["load_id"], "loaded_at": audit["loaded_at"],
+                "attribution": attribution,
+                "complete": audit["status"] == "PASS" and data_through == as_of,
+            }
+        self._cache[key] = payload
+        if self._disk is not None:
+            await self._disk.set(disk_key, payload)
+        return payload
+
     async def product_matrix_level(self, level: str, parent: str | None,
                                    from_: str | None, to: str | None,
                                    user: SessionUser | None = None,
@@ -585,6 +650,75 @@ class ReportService:
         payload = await product_matrix.build_level(
             self._repo_for(user, as_of, attribution), level, parent, from_, to,
             detail=detail)
+        payload["freshness"] = self._freshness()
+        if as_of is not None and audit is not None:
+            data_through = str(audit["source_max_date"])[:10]
+            payload["reporting_context"] = {
+                "as_of": as_of, "data_through": data_through,
+                "load_id": audit["load_id"], "loaded_at": audit["loaded_at"],
+                "attribution": attribution,
+                "complete": audit["status"] == "PASS" and data_through == as_of,
+            }
+        self._cache[key] = payload
+        if self._disk is not None:
+            await self._disk.set(disk_key, payload)
+        return payload
+
+    async def product_matrix_tree(self, from_: str | None, to: str | None,
+                                  user: SessionUser | None = None,
+                                  as_of: str | None = None,
+                                  attribution: str = "historical",
+                                  detail: str = "group") -> dict[str, Any]:
+        """Every matrix level in one payload for the browser's Expand all.
+
+        The level-by-level path issued one aggregation request per region and
+        branch. One cached tree response replaces all of them, just as the
+        organization drill's bulk endpoint does.
+        """
+        if attribution not in ("historical", "current"):
+            raise ValueError("attribution must be 'historical' or 'current'")
+        if detail not in ("group", "subgroup"):
+            raise ValueError("detail must be 'group' or 'subgroup'")
+        audit: dict[str, Any] | None = None
+        if as_of is not None:
+            acols, arows = await self._repository.get_table(
+                "MIS_AUDIT_SNAPSHOT_LOAD")
+            audit = next((dict(zip(acols, row)) for row in arows
+                          if str(row[acols.index("snapshot_date")])[:10] == as_of), None)
+            if audit is None:
+                raise ValueError(f"Snapshot {as_of} is unavailable")
+            if (audit["status"] != "PASS"
+                    or str(audit["source_max_date"])[:10] != as_of):
+                raise ValueError(f"Snapshot {as_of} failed the reporting quality gate")
+            to = min(to or as_of[:7], as_of[:7])
+            if from_ is not None and from_ > to:
+                from_ = to
+
+        if from_ is None or to is None:
+            months = await reporting.available_months(self._repository)
+            if not months:
+                raise reporting.DataNotReady(
+                    "MIS_FACT_SALES is empty — run: python seed.py")
+            from_ = from_ or months[0]
+            to = to or months[-1]
+        if from_ > to:
+            from_, to = to, from_
+
+        scope = user.code if user and not user.has_full_scope else "full"
+        snapshot_id = self._snapshot_id()
+        key = ("product-matrix-tree", PRODUCT_CACHE_VERSION, snapshot_id,
+               scope, detail, from_, to, as_of, attribution)
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
+        disk_key = DerivedDiskCache.key(*key)
+        if self._disk is not None:
+            persisted = await self._disk.get(disk_key)
+            if persisted is not None:
+                self._cache[key] = persisted
+                return persisted
+        payload = await product_matrix.build_tree(
+            self._repo_for(user, as_of, attribution), from_, to, detail=detail)
         payload["freshness"] = self._freshness()
         if as_of is not None and audit is not None:
             data_through = str(audit["source_max_date"])[:10]

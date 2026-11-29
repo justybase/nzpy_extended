@@ -33,11 +33,11 @@ Status values used in this document:
 | ETL quality | ETL owns checks; application trusts `PUBLISHED` | Decide whether per-table manifest or stronger application validation is required | Row count, watermark, checksum and completeness evidence | Data engineering |
 | Late data | Demo has deterministic dates | Define backfill, restatement and re-publication policy | Reconciliation example and historical report acceptance test | Data engineering / Business owner |
 | RAM cache | Full eager table set in process memory | Determine allowed memory, masking and table-specific storage strategy | Capacity benchmark and memory limit alert | Platform / Architecture |
-| SQLite snapshot | Local unencrypted full snapshot, one host/process | Decide encrypted local cache, shared cache, Redis, warehouse mart or no persistence | Encryption, permissions, backup/restore and corruption test | Platform / Security |
-| SQLite I/O | Synchronous local operations delegated from async methods to worker threads | Use a bounded worker or choose a different store; keep measuring event-loop latency | Event-loop latency test under refresh load | Architecture |
+| diskcache snapshot | Local unencrypted full snapshot, one host/process | Decide encrypted local cache, shared cache, Redis, warehouse mart or no persistence | Encryption, permissions, backup/restore and corruption test | Platform / Security |
+| diskcache I/O | Synchronous local operations delegated from async methods to worker threads | Use a bounded worker or choose a different store; keep measuring event-loop latency | Event-loop latency test under refresh load | Architecture |
 | Topology | One process/host assumption | Single instance, multi-worker or multi-host deployment | Locking, generation consistency and rolling restart test | Platform |
 | Availability | Last complete generation served when source is unavailable | Define fail-open/fail-closed policy for stale reporting | SLO, alert threshold, incident runbook and business approval | Business owner / Operations |
-| Recovery | SQLite can reduce restart reload time | Define RTO, RPO, snapshot backup and restore authority | Timed restore drill and documented evidence | Operations |
+| Recovery | diskcache can reduce restart reload time | Define RTO, RPO, snapshot backup and restore authority | Timed restore drill and documented evidence | Operations |
 | Audit | Application logs and report freshness metadata | Central immutable audit for login, report access, export and cache actions | Audit event schema, retention and retrieval test | Security / Compliance |
 | Observability | Logs and `/api/status` | Central metrics, traces, logs, alerts and dashboards | SLO dashboard and alert-response runbook | Operations |
 | API lifecycle | Unversioned `/api` paths | Versioning, deprecation, compatibility and consumer notification | OpenAPI diff policy and compatibility test | API owner |
@@ -58,7 +58,7 @@ The following must not be treated as production-ready defaults:
 - the default JWT secret;
 - `reload=True` in the local launcher;
 - `seed.py`, because it drops and recreates demo tables;
-- an unencrypted local SQLite file containing the full unmasked cache;
+- an unencrypted local diskcache directory containing the full unmasked cache;
 - one-process cache locking as a multi-worker coordination mechanism;
 - client-side hiding as an authorization control;
 - Python in-memory aggregation without a production-size capacity test.

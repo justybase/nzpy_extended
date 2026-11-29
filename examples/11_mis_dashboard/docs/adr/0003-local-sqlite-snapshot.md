@@ -1,5 +1,8 @@
 # ADR 0003 — local SQLite snapshot
 
+> **Superseded by [0008](0008-diskcache-table-snapshot.md).** Kept for history;
+> the example now uses `diskcache` for both table snapshots and derived payloads.
+
 > Status: Demo constraint
 > Date: 2026-09-06
 > Owner role: platform architecture

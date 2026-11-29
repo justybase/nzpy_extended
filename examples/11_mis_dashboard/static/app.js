@@ -140,6 +140,8 @@ const drillTreeState = {
   loading: new Set(), sort: { key: "amount", dir: -1 },
   density: "compact", customColumns: [], loadingAll: false, flatPayload: null,
   expanding: false, expandRun: 0, expandController: null,
+  flatColumnOrder: [], flatColumnFilters: {}, flatFreezeColumns: true,
+  flatPanel: readFlatPanelPreference(), panelIndex: 0,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -604,9 +606,17 @@ async function signOut() {
 
 /* ------------------------------------------------------------ layout */
 
+// These pages already ship their own dense BI chrome. Every other report
+// inherits the shared dense stylesheet applied through #main.dense-standard.
+const DENSE_REPORT_PAGES = new Set([
+  "hierarchy_drill", "product_drill", "product_matrix", "product_nested",
+  "progress_gallery",
+]);
+
 function setLayout({ kpis = false, charts: showCharts = false, synthetic = false,
                      analytic = false, custom = false, fromTo = true,
                      globalPdf = false, insights = false }) {
+  $("main").classList.toggle("dense-standard", !DENSE_REPORT_PAGES.has(state.page));
   $("kpis").hidden = !kpis;
   $("charts").hidden = !showCharts;
   $("insights").hidden = !insights;
@@ -697,6 +707,9 @@ function renderCockpit(view, overview, secondary) {
         `<article class="cockpit-action ${item.severity || "neutral"}"><strong>${item.title}</strong><span>${item.detail}</span>${item.action ? `<b>${item.action}</b>` : ""}</article>`).join("") ||
         `<div class="empty">No actions were returned for this period.</div>`}</div>
     </section>`;
+  wireSimpleTable(content.querySelector(".cockpit-summary table.grid"), {
+    columns: labels.slice(1),
+  });
   void secondary;
 }
 
@@ -1211,19 +1224,31 @@ function renderTableCard(kind, tableDef, payload, drill) {
   // a table without columns is a placeholder (e.g. overview has no analytic) —
   // the backend rejects its export with 400, so don't offer the buttons
   if (!columns.length) return;
-  for (const fmt of ["xlsx", "xlsb"]) {
-    const params = new URLSearchParams();
-    if (state.from) params.set("from", state.from);
-    if (state.to) params.set("to", state.to);
-    if (dim) params.set("dim", dim);
-    if (state.asOf) params.set("as_of", state.asOf);
-    params.set("attribution", state.attribution);
-    const a = document.createElement("a");
-    a.className = "btn small primary";
-    a.href = `/api/export/${payload.id}/${kind}/${fmt}?${params}`;
-    a.textContent = fmt === "xlsx" ? "XLSX" : "XLSB";
-    actions.appendChild(a);
-  }
+  const params = new URLSearchParams();
+  if (state.from) params.set("from", state.from);
+  if (state.to) params.set("to", state.to);
+  if (dim) params.set("dim", dim);
+  if (state.asOf) params.set("as_of", state.asOf);
+  params.set("attribution", state.attribution);
+  const exportHref = (layout) => {
+    const query = new URLSearchParams(params);
+    query.set("layout", layout);
+    return `/api/export/${payload.id}/${kind}/xlsb?${query}`;
+  };
+  renderExportControl(actions, [
+    {
+      label: "XLSB",
+      description: "Styled report — mirrors this table",
+      href: exportHref("report"),
+      title: "Export this table to XLSB with the report styling",
+    },
+    {
+      label: "XLSB simple",
+      description: "Plain filterable table",
+      href: exportHref("simple"),
+      title: "Export this table to XLSB as a plain filterable table",
+    },
+  ]);
   renderTable($(`${kind}-table`), columns, rows, `${payload.id}:${kind}`, drill);
 }
 
@@ -1261,6 +1286,7 @@ function renderTable(container, columns, rows, tableId, drill) {
     th.scope = "col";
     th.className = c.fmt === "str" ? "" : "num";
     th.tabIndex = 0;
+    th.dataset.col = String(i);
     const isSorted = sort.col === i;
     th.setAttribute("aria-sort", isSorted ? (sort.dir === 1 ? "ascending" : "descending") : "none");
     const arrow = isSorted ? (sort.dir === 1 ? " ▲" : " ▼") : "";
@@ -1290,8 +1316,9 @@ function renderTable(container, columns, rows, tableId, drill) {
   table.appendChild(thead);
 
   const tbody = document.createElement("tbody");
-  for (const row of sorted) {
+  sorted.forEach((row, rowIndex) => {
     const tr = document.createElement("tr");
+    tr.dataset.row = String(rowIndex);
     if (drill) {
       tr.className = "drillable";
       tr.title = `Show ${DRILL_LABELS[drill.target] || "details"} for ${row[drill.labelIdx]}`;
@@ -1304,12 +1331,17 @@ function renderTable(container, columns, rows, tableId, drill) {
       td.className = numeric ? "num" : "";
       if (numeric && typeof v === "number" && v < 0) td.className += " neg";
       td.textContent = formatValue(v, columns[i].fmt);
+      td.dataset.row = String(rowIndex);
+      td.dataset.col = String(i);
+      td.dataset.fmt = columns[i].fmt || "str";
+      td.dataset.copy = v === null || v === undefined ? "" : String(v);
       tr.appendChild(td);
     });
     tbody.appendChild(tr);
-  }
+  });
   table.appendChild(tbody);
   container.appendChild(table);
+  wireSimpleTable(table, { columns });
 }
 
 /* -------------------------------------------------------------- drill-down */
@@ -1353,20 +1385,31 @@ function renderDrill(payload) {
   }
   drillSub.appendChild(document.createTextNode(rest));
   const actions = $("drill-actions");
-  actions.innerHTML = "";
-  for (const fmt of ["xlsx", "xlsb"]) {
-    const params = new URLSearchParams({
-      key: drillState.key, fmt, attribution: state.attribution,
-    });
-    if (state.from) params.set("from", state.from);
-    if (state.to) params.set("to", state.to);
-    if (state.asOf) params.set("as_of", state.asOf);
-    const a = document.createElement("a");
-    a.className = "btn small primary";
-    a.href = `/api/drill/${drillState.page}/${drillState.target}?${params}`;
-    a.textContent = fmt === "xlsx" ? "XLSX" : "XLSB";
-    actions.appendChild(a);
-  }
+  const params = new URLSearchParams({
+    key: drillState.key, fmt: "xlsb", attribution: state.attribution,
+  });
+  if (state.from) params.set("from", state.from);
+  if (state.to) params.set("to", state.to);
+  if (state.asOf) params.set("as_of", state.asOf);
+  const exportHref = (layout) => {
+    const query = new URLSearchParams(params);
+    query.set("layout", layout);
+    return `/api/drill/${drillState.page}/${drillState.target}?${query}`;
+  };
+  renderExportControl(actions, [
+    {
+      label: "XLSB",
+      description: "Styled report — mirrors this drill",
+      href: exportHref("report"),
+      title: "Export this drill to XLSB with the report styling",
+    },
+    {
+      label: "XLSB simple",
+      description: "Plain filterable table",
+      href: exportHref("simple"),
+      title: "Export this drill to XLSB as a plain filterable table",
+    },
+  ]);
   renderTable($("drill-table"), payload.columns, payload.rows, "drill");
   const card = $("card-drill");
   card.hidden = false;
@@ -1464,8 +1507,8 @@ const DRILL_LEVEL_NAMES = { region: "Region", branch: "Branch", advisor: "Adviso
 const DRILL_STATUS_LABELS = {
   good: "On plan", warning: "Watch", critical: "Below plan", neutral: "—",
 };
-// The gauge is a UI-only column: it reuses the attainment value so the API,
-// the CSV and the workbooks keep their existing shape.
+// The gauge is a UI-only column: it reuses the attainment value so the API
+// and the workbooks keep their existing shape.
 const DRILL_EXTRA_COLUMNS = [{
   key: "progress", label: "Progress", fmt: "progress",
   description: "Plan completion as a battery gauge: Booked ÷ Plan. The " +
@@ -1473,6 +1516,61 @@ const DRILL_EXTRA_COLUMNS = [{
     "to the status colour and works without colour vision.",
 }];
 const drillSelection = { anchor: null, focus: null, dragging: false, dragged: false };
+// Every dense grid shares the same mechanics (selection, keyboard, Flat edge
+// jumps). The drill grid supplies only its rendering-specific callbacks.
+const drillGrid = new GridSelectionController({
+  state: drillSelection,
+  max: () => drillMaxCell(),
+  cellAt: (row, col) => drillCell(row, col),
+  apply: () => applyDrillSelection(),
+  copy: () => copyDrillSelection(true),
+  focusTable: () => drillTableElement()?.focus({ preventScroll: true }),
+  focusSearch: () => {
+    const input = $("drill-search");
+    input?.focus();
+    input?.select();
+  },
+  ensureVisible: (row, col) => ensureDrillCellVisible(row, col),
+  isFlat: () => drillTreeState.density === "flat",
+  openMenu: (x, y) => openDrillMenu(x, y),
+  beforeMenu: () => hideDrillTip(),
+});
+// Shared Flat column tools: reorder by dragging the header grip, filter by
+// clicking the funnel. State lives on the drill tree so it survives re-renders.
+const drillFlatColumns = new FlatColumnTools({
+  getColumns: () => drillColumns(),
+  getOrder: () => drillTreeState.flatColumnOrder,
+  setOrder: (order) => { drillTreeState.flatColumnOrder = order; },
+  getFilters: () => drillTreeState.flatColumnFilters,
+  setFilters: (filters) => { drillTreeState.flatColumnFilters = filters; },
+  format: (value, fmt) => formatDrillValue(value, fmt),
+  isLocked: (column) => drillTreeState.flatFreezeColumns
+    && (column.key === "code" || column.key === "name"),
+  onChange: () => drillFlatPrefs.markDirty(),
+  reRender: () => renderDrillTable(),
+});
+const drillFlatPrefs = new FlatPreferences({
+  report: "hierarchy_drill",
+  getState: () => ({
+    column_order: drillTreeState.flatColumnOrder,
+    filters: drillTreeState.flatColumnFilters,
+    sort: drillTreeState.sort,
+    freeze_columns: drillTreeState.flatFreezeColumns,
+  }),
+  setFreeze: (freeze) => {
+    drillTreeState.flatFreezeColumns = Boolean(freeze);
+  },
+  applyState: (layout) => {
+    drillTreeState.flatColumnOrder = [...layout.column_order];
+    drillTreeState.flatColumnFilters = { ...layout.filters };
+    drillTreeState.flatFreezeColumns = layout.freeze_columns !== false;
+    drillTreeState.sort = layout.sort
+      ? { key: layout.sort.key, dir: layout.sort.dir }
+      : { key: "amount", dir: -1 };
+    if (drillTreeState.children.get("root")) renderDrillTable();
+  },
+  reRender: () => renderDrillTable(),
+});
 let drillTipElement = null;
 let drillMenuWired = false;
 let drillDocWired = false;
@@ -1504,7 +1602,7 @@ function drillColumnHeader(column) {
 
 // These columns never reach the API: the formula is evaluated against the
 // cells already on the page, so calculations stay instant and the server
-// contract is untouched. CSV copy can include them; XLSB exports cannot.
+// contract is untouched. Clipboard copy includes them; XLSB exports cannot.
 const DRILL_CUSTOM_LIMIT = 8;
 const DRILL_CUSTOM_FORMATS = new Set(["num", "pct", "eur", "int", "tys"]);
 const drillFormulaCache = new Map();
@@ -1805,6 +1903,16 @@ function syncDrillDensityButtons() {
   // both buttons in place and disable them: hiding them shifts the rest of
   // the toolbar and makes the density switch jump between layouts.
   const flat = drillTreeState.density === "flat";
+  drillFlatPrefs.setVisible(flat);
+  const panel = $("drill-panel");
+  if (panel) {
+    panel.hidden = !flat;
+    panel.textContent = drillTreeState.flatPanel ? "Table" : "Panel";
+    panel.setAttribute("aria-pressed", String(drillTreeState.flatPanel));
+    panel.title = drillTreeState.flatPanel
+      ? "Show the Excel-style table again"
+      : "Browse the filtered rows one at a time in a panel";
+  }
   const expand = $("drill-expand");
   const collapse = $("drill-collapse");
   if (expand) {
@@ -1832,6 +1940,14 @@ function cancelDrillExpansion() {
     drillTreeState.expandController = null;
   }
   syncDrillDensityButtons();
+}
+
+function toggleDrillPanel() {
+  if (drillTreeState.density !== "flat") return;
+  drillTreeState.flatPanel = !drillTreeState.flatPanel;
+  setFlatPanelPreference(drillTreeState.flatPanel);
+  syncDrillDensityButtons();
+  renderDrillTable();
 }
 
 function setDrillDensity(density) {
@@ -2215,16 +2331,11 @@ function drillCell(row, col) {
 }
 
 function drillMaxCell() {
-  return { rows: drillDisplaySnapshot.length, cols: drillColumns().length };
+  return { rows: drillDisplaySnapshot.length, cols: drillDisplayColumns().length };
 }
 
 function drillSelectionBounds() {
-  const { anchor, focus } = drillSelection;
-  if (!anchor || !focus) return null;
-  return {
-    r1: Math.min(anchor.row, focus.row), r2: Math.max(anchor.row, focus.row),
-    c1: Math.min(anchor.col, focus.col), c2: Math.max(anchor.col, focus.col),
-  };
+  return drillGrid.bounds();
 }
 
 function applyDrillSelection() {
@@ -2243,7 +2354,7 @@ function applyDrillSelection() {
     td.classList.toggle("is-active", active);
   });
   const boundsForHeaders = bounds;
-  const columnCount = drillColumns().length;
+  const columnCount = drillDisplayColumns().length;
   const rowCount = drillDisplaySnapshot.length;
   table.querySelectorAll("tbody th.flat-rownum").forEach((th) => {
     const row = Number(th.dataset.row);
@@ -2262,63 +2373,23 @@ function applyDrillSelection() {
 }
 
 function selectDrillCell(row, col, extend = false) {
-  if (extend && drillSelection.anchor) {
-    drillSelection.focus = { row, col };
-  } else {
-    drillSelection.anchor = { row, col };
-    drillSelection.focus = { row, col };
-  }
-  applyDrillSelection();
+  drillGrid.selectCell(row, col, extend);
 }
 
 function clearDrillSelection(apply = true) {
-  drillSelection.anchor = null;
-  drillSelection.focus = null;
-  if (apply) applyDrillSelection();
+  drillGrid.clear(apply);
 }
 
 function selectAllDrillCells() {
-  const max = drillMaxCell();
-  if (!max.rows || !max.cols) return;
-  drillSelection.anchor = { row: 0, col: 0 };
-  drillSelection.focus = { row: max.rows - 1, col: max.cols - 1 };
-  applyDrillSelection();
-  drillTableElement()?.focus({ preventScroll: true });
+  drillGrid.selectAll();
 }
 
 function moveDrillSelection(deltaRow, deltaCol, extend = false) {
-  const max = drillMaxCell();
-  if (!max.rows || !max.cols) return;
-  if (!drillSelection.focus) {
-    selectDrillCell(0, 0);
-    return;
-  }
-  const next = {
-    row: Math.max(0, Math.min(max.rows - 1, drillSelection.focus.row + deltaRow)),
-    col: Math.max(0, Math.min(max.cols - 1, drillSelection.focus.col + deltaCol)),
-  };
-  if (!drillSelection.anchor || !extend) drillSelection.anchor = { ...next };
-  drillSelection.focus = next;
-  ensureDrillCellVisible(next.row, next.col);
-  applyDrillSelection();
-  drillCell(next.row, next.col)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  drillGrid.move(deltaRow, deltaCol, extend);
 }
 
-// Excel-style Ctrl+Arrow: jump to the table edge in the requested direction.
-// Used by Flat only; the grouped densities keep the familiar one-cell move.
 function jumpDrillSelectionToEdge(deltaRow, deltaCol, extend = false) {
-  const max = drillMaxCell();
-  if (!max.rows || !max.cols) return;
-  const focus = drillSelection.focus || { row: 0, col: 0 };
-  const next = {
-    row: deltaRow < 0 ? 0 : deltaRow > 0 ? max.rows - 1 : focus.row,
-    col: deltaCol < 0 ? 0 : deltaCol > 0 ? max.cols - 1 : focus.col,
-  };
-  if (!drillSelection.anchor || !extend) drillSelection.anchor = { ...next };
-  drillSelection.focus = next;
-  ensureDrillCellVisible(next.row, next.col);
-  applyDrillSelection();
-  drillCell(next.row, next.col)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  drillGrid.jumpToEdge(deltaRow, deltaCol, extend);
 }
 
 function drillColumns() {
@@ -2330,10 +2401,18 @@ function drillColumns() {
   ];
 }
 
+// Flat renders columns in the user's saved order, so selection, copy and the
+// keyboard edge jumps must use the same list the table shows.
+function drillDisplayColumns() {
+  const columns = drillColumns();
+  return drillTreeState.density === "flat"
+    ? drillFlatColumns.ordered(columns) : columns;
+}
+
 function drillSelectionMatrix() {
   const bounds = drillSelectionBounds();
   if (!bounds) return null;
-  const columns = drillColumns();
+  const columns = drillDisplayColumns();
   const display = drillDisplaySnapshot;
   if (!display.length || !columns.length) return null;
   const clean = (value) => String(value ?? "").replace(/[\t\r\n]+/g, " ");
@@ -2557,92 +2636,25 @@ function wireDrillInteractions() {
   const host = $("dgrid");
   if (!host || host.dataset.drillWired === "1") return;
   host.dataset.drillWired = "1";
-  host.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || event.target.closest("button, input, a")) return;
-    const td = event.target.closest("td[data-col]");
-    if (!td) return;
-    const row = Number(td.parentElement.dataset.row);
-    const col = Number(td.dataset.col);
-    if (event.shiftKey && drillSelection.anchor) {
-      drillSelection.focus = { row, col };
-    } else {
-      drillSelection.anchor = { row, col };
-      drillSelection.focus = { row, col };
-    }
-    drillSelection.dragging = true;
-    drillSelection.dragged = false;
-    applyDrillSelection();
-    drillTableElement()?.focus({ preventScroll: true });
-  });
-  host.addEventListener("pointermove", (event) => {
-    if (!drillSelection.dragging) return;
-    const td = event.target.closest("td[data-col]");
-    if (!td) return;
-    const row = Number(td.parentElement.dataset.row);
-    const col = Number(td.dataset.col);
-    if (drillSelection.focus?.row === row && drillSelection.focus?.col === col) return;
-    drillSelection.focus = { row, col };
-    drillSelection.dragged = true;
-    applyDrillSelection();
-  });
-  host.addEventListener("contextmenu", (event) => {
-    const rowHead = event.target.closest("th.flat-rownum");
-    const letterHead = event.target.closest("th.flat-letter");
-    if (rowHead) {
-      selectDrillRow(Number(rowHead.dataset.row), event.shiftKey);
-    } else if (letterHead) {
-      selectDrillColumn(Number(letterHead.dataset.col), event.shiftKey);
-    }
-    const td = event.target.closest("td[data-col]");
-    if (td) {
-      const row = Number(td.parentElement.dataset.row);
-      const col = Number(td.dataset.col);
-      const bounds = drillSelectionBounds();
-      const inside = bounds && row >= bounds.r1 && row <= bounds.r2
-        && col >= bounds.c1 && col <= bounds.c2;
-      if (!inside) selectDrillCell(row, col);
-    }
-    event.preventDefault();
-    hideDrillTip();
-    openDrillMenu(event.clientX, event.clientY);
-  });
-  host.addEventListener("keydown", async (event) => {
-    const mod = event.ctrlKey || event.metaKey;
-    const key = event.key.toLowerCase();
-    if (mod && key === "c") {
-      if (drillSelection.anchor) {
-        event.preventDefault();
-        await copyDrillSelection(true);
+  drillGrid.wire(host, {
+    cellFromEvent: (event) => event.target.closest("td[data-col]"),
+    coordsFromCell: (td) => ({
+      row: Number(td.parentElement.dataset.row),
+      col: Number(td.dataset.col),
+    }),
+    onContextMenu: (event) => {
+      const rowHead = event.target.closest("th.flat-rownum");
+      const letterHead = event.target.closest("th.flat-letter");
+      if (rowHead) {
+        drillGrid.selectRow(Number(rowHead.dataset.row), event.shiftKey);
+        return true;
       }
-    } else if (mod && key === "a") {
-      event.preventDefault();
-      selectAllDrillCells();
-    } else if (mod && key === "f") {
-      event.preventDefault();
-      const input = $("drill-search");
-      input?.focus();
-      input?.select();
-    } else if (event.key === "Escape") {
-      clearDrillSelection();
-      drillSelection.dragging = false;
-    } else if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
-      event.preventDefault();
-      const delta = {
-        ArrowUp: [-1, 0], ArrowDown: [1, 0],
-        ArrowLeft: [0, -1], ArrowRight: [0, 1],
-      }[event.key];
-      if (mod && drillTreeState.density === "flat") {
-        jumpDrillSelectionToEdge(delta[0], delta[1], event.shiftKey);
-      } else {
-        moveDrillSelection(delta[0], delta[1], event.shiftKey);
+      if (letterHead) {
+        drillGrid.selectColumn(Number(letterHead.dataset.col), event.shiftKey);
+        return true;
       }
-    } else if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
-      event.preventDefault();
-      const focus = drillSelection.focus;
-      const td = focus ? drillCell(focus.row, focus.col) : null;
-      const rect = td?.getBoundingClientRect() || drillTableElement()?.getBoundingClientRect();
-      if (rect) openDrillMenu(rect.left + 8, rect.bottom + 4);
-    }
+      return false;
+    },
   });
 }
 
@@ -2707,6 +2719,8 @@ async function loadHierarchyDrillPage() {
   drillTreeState.loadingAll = false;
   drillFlatLoadPromise = null;
   drillTreeState.flatPayload = null;
+  drillTreeState.flatPanel = readFlatPanelPreference();
+  drillTreeState.panelIndex = 0;
   drillFlatState = null;
   drillFlatResizeObserver?.disconnect();
   drillFlatResizeObserver = null;
@@ -2715,9 +2729,7 @@ async function loadHierarchyDrillPage() {
     <div class="card-head"><div><h2>Hierarchy measures</h2>
       <div class="card-sub" id="dgrid-sub"></div></div>
       <div class="card-actions">
-        <button class="btn small" id="dgrid-csv" type="button">CSV</button>
-        <a class="btn small primary" id="dgrid-xlsb" href="#" title="Export the full hierarchy to XLSB in the styled report layout">XLSB</a>
-        <a class="btn small" id="dgrid-xlsb-simple" href="#" title="Export the full hierarchy to XLSB as a plain filterable table">XLSB simple</a>
+        <span id="dgrid-export"></span>
       </div>
     </div>
     <div class="drill-toolbar">
@@ -2740,6 +2752,8 @@ async function loadHierarchyDrillPage() {
         <button class="density-option" type="button" data-density="flat"
           aria-pressed="false" title="Excel-style sheet with row numbers, column letters and virtualised rows">Flat</button>
       </div>
+      <button class="btn small flat-panel-toggle" id="drill-panel" type="button"
+        aria-pressed="false" hidden>Panel</button>
       <button class="btn small" id="drill-expand" type="button">Expand all</button>
       <button class="btn small" id="drill-collapse" type="button">Collapse all</button>
     </div>
@@ -2785,8 +2799,8 @@ async function loadHierarchyDrillPage() {
       <div class="dcf-help">Arithmetic on numeric columns:
         <code>+ − × ÷ ( )</code>. Type <code>[</code> to pick a column, or use
         Insert column. Example: <code>[Booked] / [Plan] * 100</code> with format
-        Percent. Calculated in this browser — XLSB exports keep the standard
-        columns, CSV includes them.</div>
+        Percent. Calculated in this browser — the XLSB exports keep the
+        standard server columns.</div>
       <div class="dcf-preview" id="dcf-preview" aria-live="polite"></div>
       <div class="dcf-error" id="dcf-error" role="alert" hidden></div>
     </form>
@@ -2812,7 +2826,7 @@ async function loadHierarchyDrillPage() {
       <div class="menu-sep" role="separator"></div>
       <button type="button" role="menuitem" data-action="expand">Expand all</button>
       <button type="button" role="menuitem" data-action="collapse">Collapse all</button>
-      <button type="button" role="menuitem" data-action="export-excel">Export to Excel</button>
+      <button type="button" role="menuitem" data-action="export-excel">Export XLSB (styled)</button>
       <button type="button" role="menuitem" data-action="find">Find…<span class="menu-shortcut">Ctrl+F</span></button>
       <div class="menu-sep" role="separator"></div>
       <button type="button" role="menuitem" data-action="clear">Clear selection<span class="menu-shortcut">Esc</span></button>
@@ -2826,6 +2840,9 @@ async function loadHierarchyDrillPage() {
   wireDrillMenu();
   wireDrillColumnForm();
   wireDrillInteractions();
+  drillFlatPrefs.mount(document.querySelector("#custom-page .drill-toolbar"));
+  drillFlatPrefs.setVisible(drillTreeState.density === "flat");
+  void drillFlatPrefs.load();
   $("drill-search").addEventListener("input", async (event) => {
     drillTreeState.query = event.target.value;
     if (drillTreeState.density !== "flat"
@@ -2837,9 +2854,21 @@ async function loadHierarchyDrillPage() {
   });
   $("drill-expand").addEventListener("click", () => expandDrillAll());
   $("drill-collapse").addEventListener("click", () => collapseDrillAll());
-  $("dgrid-csv").addEventListener("click", () => downloadDrillCsv());
-  $("dgrid-xlsb").href = hierarchyExportUrl("xlsb", "report");
-  $("dgrid-xlsb-simple").href = hierarchyExportUrl("xlsb", "simple");
+  $("drill-panel").addEventListener("click", () => toggleDrillPanel());
+  renderExportControl($("dgrid-export"), [
+    {
+      label: "XLSB",
+      description: "Styled report — mirrors this grid",
+      href: hierarchyExportUrl("xlsb", "report"),
+      title: "Export the full hierarchy to XLSB in the styled report layout",
+    },
+    {
+      label: "XLSB simple",
+      description: "Plain filterable table",
+      href: hierarchyExportUrl("xlsb", "simple"),
+      title: "Export the full hierarchy to XLSB as a plain filterable table",
+    },
+  ]);
   $("drill-auto-expand").addEventListener("change", async (event) => {
     try {
       localStorage.setItem(DRILL_AUTO_EXPAND_KEY, event.target.checked ? "on" : "off");
@@ -3247,6 +3276,9 @@ function buildDrillHeaderCell(column) {
   th.className = column.fmt === "str" ? "" : "num";
   th.dataset.columnKey = column.key;
   th.textContent = drillColumnHeader(column);
+  if (drillTreeState.density === "flat") {
+    drillFlatColumns.decorateHeader(th, column);
+  }
   if (column.custom) {
     th.classList.add("dgrid-custom-head");
     const remove = document.createElement("button");
@@ -3265,7 +3297,7 @@ function buildDrillHeaderCell(column) {
   if (column.description || column.custom) {
     const description = column.custom
       ? `= ${column.formula}. Calculated in this browser from the visible `
-        + "hierarchy values; CSV includes it, XLSB exports do not."
+        + "hierarchy values; clipboard copy includes it, XLSB exports do not."
       : column.description;
     th.setAttribute("aria-label", `${column.label}. ${description}`);
     bindDrillTip(th, description);
@@ -3284,6 +3316,7 @@ function buildDrillHeaderCell(column) {
         dir: current.key === column.key ? -current.dir : -1,
       };
       renderDrillTable();
+      if (drillTreeState.density === "flat") drillFlatPrefs.markDirty();
     });
   }
   return th;
@@ -3310,11 +3343,12 @@ function renderDrillTable() {
       allRows = allNodes.filter((row) => !row.has_children);
       rows = sortDrillFlatRows(filterDrillFlatRows(allRows, allNodes));
     }
+    rows = drillFlatColumns.filterRows(rows);
   } else {
     allRows = flattenDrillRows();
     rows = filterDrillRows(allRows);
   }
-  const columns = drillColumns();
+  const columns = drillDisplayColumns();
   drillDisplaySnapshot = buildDrillDisplayRows(root, rows, !flat);
   const customCount = drillTreeState.customColumns.length;
   const groups = (root.groups || []).map((group) => ({ ...group }));
@@ -3339,6 +3373,11 @@ function renderDrillTable() {
   hideDrillTip();
   host.innerHTML = "";
   drillFlatState = null;
+  if (flat && drillTreeState.flatPanel) {
+    drillTreeState.panelIndex = renderDrillPanel(host, root, columns, rows);
+    updateDrillSummary(root, rows, allRows);
+    return;
+  }
   if (flat) {
     renderDrillFlatTable(host, root, columns, scrollTop, scrollLeft);
     updateDrillSummary(root, rows, allRows);
@@ -3429,9 +3468,10 @@ function updateDrillSummary(root, rows, allRows) {
   }
   $("dgrid-sub").textContent = sub + scopeNote();
   if (drillTreeState.density === "flat") {
+    const mode = drillTreeState.flatPanel ? "Panel" : "Flat";
     $("drill-hint").textContent = drillTreeState.query
-      ? `filtered · ${rows.length} leaf rows`
-      : `${rows.length} leaf rows`;
+      ? `${mode} · filtered · ${rows.length} leaf rows`
+      : `${mode} · ${rows.length} leaf rows`;
   } else {
     $("drill-hint").textContent = drillTreeState.query
       ? `filtered · ${drillTreeState.expanded.size} expanded`
@@ -3439,11 +3479,65 @@ function updateDrillSummary(root, rows, allRows) {
   }
 }
 
+/* --------------------------------------------------- flat panel (one row) */
+
+function buildDrillPanelValue(column, row) {
+  const value = document.createElement("div");
+  value.className = "flat-panel-value";
+  if (!row) {
+    value.textContent = "—";
+    return value;
+  }
+  const cell = buildDrillCell(column, row.cells, row, 0);
+  if (cell.classList.contains("num")) value.classList.add("is-num");
+  if (cell.classList.contains("neg")) value.classList.add("is-neg");
+  while (cell.firstChild) value.appendChild(cell.firstChild);
+  return value;
+}
+
+function renderDrillPanel(host, root, columns, rows) {
+  const loading = drillTreeState.loadingAll && !rows.length;
+  return renderFlatPanel(host, {
+    rows, columns,
+    index: drillTreeState.panelIndex,
+    label: "Hierarchy record panel",
+    title: (row) => row.name,
+    subtitle: (row) => [
+      DRILL_LEVEL_NAMES[row.level] || row.level,
+      row.subtitle,
+      row.path,
+    ].filter(Boolean).join(" · "),
+    columnLabel: (column) => drillColumnHeader(column),
+    columnType: (column) => drillFlatColumns.typeLabel(column),
+    sort: drillTreeState.sort,
+    filters: drillTreeState.flatColumnFilters,
+    renderValue: (column, row) => buildDrillPanelValue(column, row),
+    onIndex: (index) => { drillTreeState.panelIndex = index; },
+    onSort: (column) => {
+      const current = drillTreeState.sort;
+      drillTreeState.sort = {
+        key: column.key,
+        dir: current.key === column.key ? -current.dir : -1,
+      };
+      drillFlatPrefs.markDirty();
+      renderDrillTable();
+    },
+    onFilter: (button, column) => drillFlatColumns.openPopover(button, column),
+    emptyTitle: loading ? "Loading leaf rows" : "No hierarchy rows",
+    emptyMessage: loading
+      ? "Loading all leaf rows…"
+      : (drillTreeState.query
+        ? "No hierarchy member matches the filter."
+        : "No members in your scope."),
+  });
+}
+
 /* ------------------------------------------ Excel-style flat/virtual table */
 
 function renderDrillFlatTable(host, root, columns, scrollTop, scrollLeft) {
   const table = document.createElement("table");
-  table.className = "grid dgrid-table drill-table is-flat";
+  table.className = "grid dgrid-table drill-table is-flat"
+    + (drillTreeState.flatFreezeColumns ? "" : " is-unfrozen");
   table.tabIndex = 0;
   table.setAttribute("aria-label",
     "Excel-style hierarchy measures. Row numbers and column letters select " +
@@ -3481,8 +3575,12 @@ function renderDrillFlatTable(host, root, columns, scrollTop, scrollLeft) {
       event.preventDefault();
       selectDrillColumn(index, event.shiftKey);
     });
-    if (column.key === "code") th.classList.add("flat-pin-code");
-    if (column.key === "name") th.classList.add("flat-pin-name");
+    if (drillTreeState.flatFreezeColumns && column.key === "code") {
+      th.classList.add("flat-pin-code");
+    }
+    if (drillTreeState.flatFreezeColumns && column.key === "name") {
+      th.classList.add("flat-pin-name");
+    }
     letterRow.appendChild(th);
   });
 
@@ -3494,8 +3592,12 @@ function renderDrillFlatTable(host, root, columns, scrollTop, scrollLeft) {
   colRow.appendChild(gutterHead);
   columns.forEach((column) => {
     const th = buildDrillHeaderCell(column);
-    if (column.key === "code") th.classList.add("flat-pin-code");
-    if (column.key === "name") th.classList.add("flat-pin-name");
+    if (drillTreeState.flatFreezeColumns && column.key === "code") {
+      th.classList.add("flat-pin-code");
+    }
+    if (drillTreeState.flatFreezeColumns && column.key === "name") {
+      th.classList.add("flat-pin-name");
+    }
     colRow.appendChild(th);
   });
   thead.append(letterRow, colRow);
@@ -3661,35 +3763,11 @@ function ensureDrillCellVisible(row, col) {
 }
 
 function selectDrillRow(row, extend = false) {
-  const columnCount = drillColumns().length;
-  const rowCount = drillDisplaySnapshot.length;
-  if (!columnCount || !rowCount) return;
-  const target = Math.max(0, Math.min(rowCount - 1, row));
-  const anchorRow = extend && drillSelection.anchor
-    ? drillSelection.anchor.row : target;
-  drillSelection.anchor = { row: Math.min(anchorRow, target), col: 0 };
-  drillSelection.focus = {
-    row: Math.max(anchorRow, target), col: columnCount - 1,
-  };
-  applyDrillSelection();
-  drillTableElement()?.focus({ preventScroll: true });
+  drillGrid.selectRow(row, extend);
 }
 
 function selectDrillColumn(column, extend = false) {
-  const columnCount = drillColumns().length;
-  const rowCount = drillDisplaySnapshot.length;
-  if (!columnCount || !rowCount) return;
-  const target = Math.max(0, Math.min(columnCount - 1, column));
-  const anchorColumn = extend && drillSelection.anchor
-    ? drillSelection.anchor.col : target;
-  drillSelection.anchor = {
-    row: 0, col: Math.min(anchorColumn, target),
-  };
-  drillSelection.focus = {
-    row: rowCount - 1, col: Math.max(anchorColumn, target),
-  };
-  applyDrillSelection();
-  drillTableElement()?.focus({ preventScroll: true });
+  drillGrid.selectColumn(column, extend);
 }
 
 function wireDrillScrollSnap() {
@@ -3848,44 +3926,6 @@ function collapseDrillAll() {
   drillTreeState.query = "";
   if ($("drill-search")) $("drill-search").value = "";
   renderDrillTable();
-}
-
-function downloadDrillCsv() {
-  const root = drillTreeState.children.get("root");
-  if (!root) return;
-  // Custom columns are browser-only but the CSV is generated here too, so it
-  // can carry them; the server-side XLSB keeps the standard shape.
-  const columns = [...(root.columns || []), ...drillCustomColumnSpecs()];
-  const drillFlat = drillTreeState.density === "flat";
-  const rows = drillFlat
-    ? drillDisplaySnapshot.filter((row) => !row.total)
-    : filterDrillRows(flattenDrillRows());
-  const escape = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
-  const rawValue = (cells, column) => {
-    if (!column.custom) return cells[column.key];
-    const value = drillCustomValue(column, cells);
-    if (value === null) return "";
-    return column.fmt === "tys" ? Number((value / 1000).toFixed(6)) : value;
-  };
-  const lines = [["Level", ...columns.map((column) => drillColumnHeader(column))]
-    .map(escape).join(",")];
-  if (!drillFlat && root.total && root.total.cells) {
-    lines.push(["Total", ...columns.map((column) =>
-      rawValue(root.total.cells, column))].map(escape).join(","));
-  }
-  for (const row of rows) {
-    lines.push([DRILL_LEVEL_NAMES[row.level] || row.level,
-      ...columns.map((column) => rawValue(row.cells, column))].map(escape).join(","));
-  }
-  const blob = new Blob([lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `hierarchy-${state.asOf || "snapshot"}.csv`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
 }
 
 async function loadLeaguePage(level = "advisor") {
@@ -4322,6 +4362,7 @@ function renderProgressLabPreview() {
     empty.appendChild(cell);
     tbody.appendChild(empty);
   }
+  wireSimpleTable(tbody.closest("table"));
 }
 
 function renderProgressLabGallery() {
@@ -4501,10 +4542,7 @@ function renderLedger(payload) {
         <option value="25">25</option><option value="50">50</option>
         <option value="100">100</option><option value="200">200</option>
       </select></label>
-      <span class="ledger-exports">
-        <a class="btn small primary" id="ledger-export-xlsx" href="#">XLSX</a>
-        <a class="btn small primary" id="ledger-export-xlsb" href="#">XLSB</a>
-      </span>
+      <span class="ledger-exports" id="ledger-export"></span>
       ${ledgerHasFilters() ? '<button class="btn small" id="ledger-clear" type="button" title="Reset search and filters">Clear filters</button>' : ''}
     </div>
     <div class="card">
@@ -4594,10 +4632,28 @@ function renderLedgerTable(payload) {
   // keep the URL shareable and the last-used filters persisted
   if (state.page === "ledger") syncUrl();
   // export links always reflect the current filters
-  const x = $("ledger-export-xlsx"), b = $("ledger-export-xlsb");
-  if (x && b) {
-    x.href = "/api/ledger/export/xlsx?" + ledgerParams();
-    b.href = "/api/ledger/export/xlsb?" + ledgerParams();
+  const exportHost = $("ledger-export");
+  if (exportHost) {
+    const params = ledgerParams();
+    const href = (layout) => {
+      const query = new URLSearchParams(params);
+      query.set("layout", layout);
+      return "/api/ledger/export/xlsb?" + query;
+    };
+    renderExportControl(exportHost, [
+      {
+        label: "XLSB",
+        description: "Styled report — mirrors the ledger",
+        href: href("report"),
+        title: "Export the filtered ledger to XLSB with report styling",
+      },
+      {
+        label: "XLSB simple",
+        description: "Plain filterable table",
+        href: href("simple"),
+        title: "Export the filtered ledger to XLSB as a plain filterable table",
+      },
+    ]);
   }
   const container = $("ledger-table");
   container.innerHTML = "";
@@ -4613,6 +4669,7 @@ function renderLedgerTable(payload) {
   }
   const table = document.createElement("table");
   table.className = "grid";
+  table.tabIndex = 0;
   table.setAttribute("aria-label", "Sales ledger");
   const thead = document.createElement("thead");
   const trh = document.createElement("tr");
@@ -4621,6 +4678,7 @@ function renderLedgerTable(payload) {
     th.scope = "col";
     th.className = c.fmt === "str" ? "" : "num";
     th.tabIndex = 0;
+    th.dataset.col = String(i);
     const active = ledgerState.sort === c.key;
     th.setAttribute("aria-sort", active ? (ledgerState.dir === "asc" ? "ascending" : "descending") : "none");
     const arrow = active ? (ledgerState.dir === "asc" ? " ▲" : " ▼") : "";
@@ -4655,20 +4713,26 @@ function renderLedgerTable(payload) {
   table.appendChild(thead);
 
   const tbody = document.createElement("tbody");
-  for (const row of rows) {
+  rows.forEach((row, rowIndex) => {
     const tr = document.createElement("tr");
+    tr.dataset.row = String(rowIndex);
     row.forEach((v, i) => {
       const td = document.createElement("td");
       const numeric = columns[i].fmt !== "str";
       td.className = numeric ? "num" : "";
       if (numeric && typeof v === "number" && v < 0) td.className += " neg";
       td.textContent = formatValue(v, columns[i].fmt);
+      td.dataset.row = String(rowIndex);
+      td.dataset.col = String(i);
+      td.dataset.fmt = columns[i].fmt || "str";
+      td.dataset.copy = v === null || v === undefined ? "" : String(v);
       tr.appendChild(td);
     });
     tbody.appendChild(tr);
-  }
+  });
   table.appendChild(tbody);
   container.appendChild(table);
+  wireSimpleTable(table, { columns });
 
   const from = (payload.page - 1) * payload.page_size + 1;
   const to = from + rows.length - 1;
@@ -4823,14 +4887,28 @@ function renderAdvisorPanel(payload) {
 
   // export buttons for the ratings table (xlspy)
   const actions = $("panel-actions");
-  for (const fmt of ["xlsx", "xlsb"]) {
-    const a = document.createElement("a");
-    a.className = "btn small primary";
-    const asOf = state.asOf ? `?as_of=${encodeURIComponent(state.asOf)}` : "";
-    a.href = `/api/people/advisors/${encodeURIComponent(payload.code)}/export/${fmt}${asOf}`;
-    a.textContent = fmt === "xlsx" ? "XLSX" : "XLSB";
-    actions.appendChild(a);
-  }
+  const exportParams = new URLSearchParams();
+  if (state.asOf) exportParams.set("as_of", state.asOf);
+  const exportHref = (layout) => {
+    const query = new URLSearchParams(exportParams);
+    query.set("layout", layout);
+    return `/api/people/advisors/${encodeURIComponent(payload.code)}`
+      + `/export/xlsb?${query}`;
+  };
+  renderExportControl(actions, [
+    {
+      label: "XLSB",
+      description: "Styled report — mirrors the ratings table",
+      href: exportHref("report"),
+      title: "Export the advisor ratings to XLSB with report styling",
+    },
+    {
+      label: "XLSB simple",
+      description: "Plain filterable table",
+      href: exportHref("simple"),
+      title: "Export the advisor ratings to XLSB as a plain table",
+    },
+  ]);
 
   renderCharts(payload.charts || []);
   // the first column is the hidden 'ym' sort key — drop it for display
@@ -4943,16 +5021,33 @@ function renderCumulative(payload) {
   $("personal-sub").textContent =
     `${info.name} · ${monthLabel(payload.month)} · ${payload.rows.length} days`;
   const actions = $("personal-actions");
-  actions.innerHTML = "";
-  for (const fmt of ["xlsx", "xlsb"]) {
-    const a = document.createElement("a");
-    a.className = "btn small primary";
-    a.href = `/api/people/cumulative/export/${fmt}?scope=${payload.scope}`
-      + `&code=${encodeURIComponent(personState.code)}&month=${personState.month}`
-      + (state.asOf && state.asOf.startsWith(personState.month) ? `&as_of=${state.asOf}` : "");
-    a.textContent = fmt === "xlsx" ? "XLSX" : "XLSB";
-    actions.appendChild(a);
+  const exportParams = new URLSearchParams({
+    scope: payload.scope,
+    code: personState.code,
+    month: personState.month,
+  });
+  if (state.asOf && state.asOf.startsWith(personState.month)) {
+    exportParams.set("as_of", state.asOf);
   }
+  const exportHref = (layout) => {
+    const query = new URLSearchParams(exportParams);
+    query.set("layout", layout);
+    return `/api/people/cumulative/export/xlsb?${query}`;
+  };
+  renderExportControl(actions, [
+    {
+      label: "XLSB",
+      description: "Styled report — mirrors the daily table",
+      href: exportHref("report"),
+      title: "Export the cumulative table to XLSB with report styling",
+    },
+    {
+      label: "XLSB simple",
+      description: "Plain filterable table",
+      href: exportHref("simple"),
+      title: "Export the cumulative table to XLSB as a plain table",
+    },
+  ]);
   renderTable($("personal-table"), payload.columns, payload.rows,
               `${payload.scope}:${payload.month}`, null);
 }

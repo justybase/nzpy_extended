@@ -19,7 +19,7 @@ from cachetools import LRUCache
 
 from app.core.cache_types import DatasetVersion
 from app.repositories.base import MISRepository
-from app.repositories.sqlite_snapshot import SQLiteSnapshotStore
+from app.repositories.disk_snapshot import DiskSnapshotStore
 
 logger = logging.getLogger("mis.cache")
 
@@ -41,7 +41,7 @@ class CachedMISRepository(MISRepository):
         table_names: list[str],
         ttl_seconds: int = 86_400,
         lazy_table_names: set[str] | None = None,
-        sqlite_path: Path | None = None,
+        disk_path: Path | None = None,
     ) -> None:
         self._pool = pool
         self._table_names = list(table_names)
@@ -49,7 +49,7 @@ class CachedMISRepository(MISRepository):
         self._eager_table_names = [
             name for name in self._table_names if name not in self._lazy_table_names
         ]
-        self._snapshot_store = SQLiteSnapshotStore(sqlite_path)
+        self._snapshot_store = DiskSnapshotStore(disk_path)
         # Retention is controlled by the ETL version and explicit refreshes.
         # Keep the old status field for API compatibility; the bounded LRU is
         # the memory guard, not a timer that causes database reads.
@@ -63,9 +63,9 @@ class CachedMISRepository(MISRepository):
         self._hits = 0
         self._misses = 0
         # The RAM generation and the generation represented by the active
-        # SQLite file can diverge when persistence is disabled or a stage/
-        # activation fails.  Keep them separate so status never overclaims
-        # what will survive a restart.
+        # diskcache snapshot can diverge when persistence is disabled or a
+        # stage/activation fails. Keep them separate so status never
+        # overclaims what will survive a restart.
         self._generation: DatasetVersion | None = None
         self._generation_id: str | None = None
         self._persistent_generation: DatasetVersion | None = None
@@ -86,7 +86,7 @@ class CachedMISRepository(MISRepository):
         result = {
             "ttl_seconds": self._ttl,
             "cache_mode": (
-                "etl_versioned_sqlite" if self._snapshot_store.enabled
+                "etl_versioned_diskcache" if self._snapshot_store.enabled
                 else "etl_versioned"
             ),
             "last_error": self._last_error,
@@ -95,7 +95,8 @@ class CachedMISRepository(MISRepository):
             "tables": dict(self._meta),
             "persistent_enabled": self._snapshot_store.enabled,
             "persistent_snapshot_present": bool(
-                self._snapshot_store.path and self._snapshot_store.path.is_file()
+                self._snapshot_store.directory
+                and self._snapshot_store.directory.is_dir()
             ),
             "persistent_snapshot_version": (
                 self._persistent_generation.version_no
@@ -112,6 +113,7 @@ class CachedMISRepository(MISRepository):
             "lazy_persistent_hits": self._lazy_persistent_hits,
             "lazy_persistent_misses": self._lazy_persistent_misses,
         }
+        result.update(self._snapshot_store.info())
         result.update(self._freshness)
         return result
 
@@ -119,11 +121,14 @@ class CachedMISRepository(MISRepository):
         """Attach control-table status to the repository status payload."""
         self._freshness = dict(status)
 
+    def close(self) -> None:
+        self._snapshot_store.close()
+
     def is_ready(self) -> bool:
         return set(self._eager_table_names) <= set(self._meta)
 
     async def restore_persisted(self) -> dict[str, Any]:
-        """Restore the last complete eager generation from SQLite."""
+        """Restore the last complete eager generation from diskcache."""
         result = await self._snapshot_store.restore(self._eager_table_names)
         if not result.get("restored"):
             reason = result.get("error") or result.get("reason")
@@ -255,11 +260,11 @@ class CachedMISRepository(MISRepository):
             self._last_error = "; ".join(errors)
             return {"reloaded": 0, "errors": errors, "committed": False}
 
-        staged_path: Path | None = None
+        staged_key: str | None = None
         persistent_error: str | None = None
         if self._snapshot_store.enabled and generation is not None:
             try:
-                staged_path = await self._snapshot_store.stage_generation(
+                staged_key = await self._snapshot_store.stage_generation(
                     fresh, self._eager_table_names, generation
                 )
             except Exception as exc:  # noqa: BLE001 - RAM cache remains usable
@@ -276,14 +281,14 @@ class CachedMISRepository(MISRepository):
                 replacement[name] = (columns, rows)
                 replacement_meta[name] = self._metadata(name, rows)
             async with self._lock:
-                if staged_path is not None and generation is not None:
+                if staged_key is not None and generation is not None:
                     try:
-                        await self._snapshot_store.activate(staged_path)
+                        await self._snapshot_store.activate(staged_key)
                     except Exception as exc:  # noqa: BLE001 - keep RAM serviceable
                         persistent_error = str(exc)
                         self._persistent_error = persistent_error
                         logger.warning("persistent cache activation failed: %s", exc)
-                        await self._snapshot_store.discard(staged_path)
+                        await self._snapshot_store.discard(staged_key)
                     else:
                         self._persistent_generation = generation
                         self._persistent_generation_id = generation.generation_id
@@ -305,6 +310,6 @@ class CachedMISRepository(MISRepository):
             "reloaded": len(fresh),
             "errors": [],
             "committed": True,
-            "persistent_committed": staged_path is not None and persistent_error is None,
+            "persistent_committed": staged_key is not None and persistent_error is None,
             "persistent_error": persistent_error,
         }

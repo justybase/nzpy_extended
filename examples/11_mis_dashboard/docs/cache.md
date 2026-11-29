@@ -25,7 +25,7 @@ The selected pattern is:
 
 1. Netezza remains the system of record for the ordinary `MIS_*` tables.
 2. The application keeps a process-local RAM copy of the data needed by the
-   dashboard and a durable SQLite snapshot for restart recovery.
+   dashboard and a durable diskcache snapshot for restart recovery.
 3. The ETL publishes a small version marker in the ordinary
    `MIS_CONTROL_DATASET_LOAD` table only after a complete, validated batch is
    available.
@@ -46,7 +46,7 @@ does not introduce a database-managed materialization lifecycle. The cache is
 an application performance mechanism, not another warehouse data product.
 
 The trade-off is that each application process has its own memory cache. The
-SQLite snapshot removes the mandatory full reload after restart, but this
+diskcache snapshot removes the mandatory full reload after restart, but this
 example still assumes one process/host; it is not a distributed cache.
 
 ## Cache layers
@@ -54,13 +54,19 @@ example still assumes one process/host; it is not a distributed cache.
 | Layer | Contents | Netezza access | Invalidation |
 |---|---|---|---|
 | Publication control | Latest `PUBLISHED` row in `MIS_CONTROL_DATASET_LOAD` | One small query per polling interval, plus startup/manual refresh | Never copied into the data cache; read directly |
-| Eager table cache | Dimensions and regular facts listed in `Settings.table_names`, excluding the lazy snapshot mart | RAM restore from SQLite, or full table read after a new ETL version/manual refresh | Complete generation swap in RAM and SQLite |
-| Lazy snapshot cache | Requested equality slices of `MIS_FACT_PERFORMANCE_SNAPSHOT`, normally by `snapshot_date` | RAM, then persisted SQLite slice, then one filtered Netezza query | Cleared with the active SQLite generation |
+| Eager table cache | Dimensions and regular facts listed in `Settings.table_names`, excluding the lazy snapshot mart | RAM restore from diskcache, or full table read after a new ETL version/manual refresh | Complete generation swap in RAM and diskcache |
+| Lazy snapshot cache | Requested equality slices of `MIS_FACT_PERFORMANCE_SNAPSHOT`, normally by `snapshot_date` | RAM, then persisted diskcache slice, then one filtered Netezza query | Cleared with the active diskcache generation |
 | Report payload cache | Computed report and drill responses | No Netezza query when the payload is cached | Two-minute TTL by default and dataset refresh |
 | Hierarchy-drill cache | One-level hierarchy slices (members + measures) | No Netezza query; RAM hit, then diskcache hit, then aggregation from tables | Active generation snapshot id and successful dataset refresh |
 | Product-drill cache | Product group/subgroup/product slices and organization × product matrix slices | No Netezza query; RAM hit, then diskcache hit, then aggregation from tables | Active generation snapshot id and successful dataset refresh |
 | People/temporal caches | Advisor panels, cumulative views and temporal calculations | Computed from the table cache | Cleared after a successful dataset swap; short TTL where configured |
 | Ledger join cache | Joined sales-detail rows used for filtering, sorting and paging | Built from cached sales and dimensions | Cleared after a successful dataset swap |
+| Flat layout preferences | Per-user, per-report order, filters, sort, freeze choice and report default | No Netezza access | Never cleared by dataset refresh; LRU within its own directory |
+
+Flat layouts are a user preference, not a cached copy of warehouse data. They
+live in `var/cache/mis_preferences`, survive ETL generations and are documented
+in [`flat-preferences.md`](flat-preferences.md). Clearing the report/table
+cache must not remove them.
 
 The eager table cache currently contains the ordinary dimensions and facts:
 
@@ -155,7 +161,7 @@ business entity.
 ### Startup
 
 `CacheCoordinator.initialize()` first tries to restore the complete eager
-generation from SQLite. It then reads the latest published control row. A
+generation from diskcache. It then reads the latest published control row. A
 matching `(dataset_name, version_no, load_id)` avoids the large Netezza read.
 An older, missing or invalid snapshot triggers the normal complete refresh.
 The background poller starts only after restore or refresh has completed.
@@ -230,9 +236,9 @@ already loaded; a changed version additionally triggers the normal refresh.
 ### Process restart and multiple workers
 
 Restarting the supported single process restores the last complete generation
-from `NZ_CACHE_SQLITE_PATH`. If Netezza is unavailable, that generation remains
+from `NZ_CACHE_DISK_PATH`. If Netezza is unavailable, that generation remains
 readable and the status is marked stale when freshness cannot be confirmed.
-The SQLite file contains the full unmasked cache. The example only assumes
+The diskcache directory contains the full unmasked cache. The example only assumes
 that the configured directory is writable by the application and is handled
 according to the target environment's normal access policy; exclusive access
 for the application account is not a requirement of this example.
@@ -271,7 +277,7 @@ Important status fields are:
 
 | Field | Meaning |
 |---|---|
-| `cache_mode` | `etl_versioned_sqlite` when durable persistence is enabled |
+| `cache_mode` | `etl_versioned_diskcache` when durable persistence is enabled |
 | `dataset_name` | Logical ETL dataset being monitored |
 | `dataset_version`, `load_id` | Latest published control identity |
 | `refreshed_version` | Version of the complete generation currently in memory |
@@ -289,10 +295,11 @@ Important status fields are:
 | `tables` | Row count and load timestamp for each cached table |
 | `report_cache_size`, `report_cache_ttl` | Derived report cache state |
 | `derived_disk_enabled`, `derived_disk_entries`, `derived_disk_size_bytes`, `derived_disk_path` | Diskcache state for drill slices |
-| `persistent_snapshot_present` | Whether the active SQLite snapshot exists |
+| `persistent_enabled`, `persistent_disk_entries`, `persistent_disk_size_bytes`, `persistent_disk_path` | Diskcache state for table snapshots |
+| `persistent_snapshot_present` | Whether the active diskcache snapshot exists |
 | `persistent_snapshot_version`, `persistent_snapshot_load_id` | Generation represented on disk |
-| `restored_from_disk` | Whether the current process started from SQLite data |
-| `persistent_error` | Last SQLite restore, staging or lazy-slice error |
+| `restored_from_disk` | Whether the current process started from diskcache data |
+| `persistent_error` | Last diskcache restore, staging or lazy-slice error |
 | `lazy_persistent_hits`, `lazy_persistent_misses` | Disk-backed lazy-slice counters |
 
 The UI's **Data cache** panel presents the same information, including the
@@ -310,9 +317,11 @@ traced back to the table generation from which it was built.
 | `NZ_CACHE_MAX_UNCONFIRMED_SECONDS` | `86400` | Freshness-warning threshold |
 | `NZ_CACHE_DATASET_NAME` | `MIS_DASHBOARD` | Logical dataset name selected from the control table |
 | `NZ_CACHE_CONTROL_TABLE` | `MIS_CONTROL_DATASET_LOAD` | Ordinary control-table name |
-| `NZ_CACHE_SQLITE_PATH` | `var/cache/mis_dashboard.sqlite3` | Durable local snapshot; empty disables persistence |
+| `NZ_CACHE_DISK_PATH` | `var/cache/mis_tables` | Durable local snapshot; empty disables persistence |
 | `NZ_CACHE_DERIVED_DISK_PATH` | `var/cache/mis_derived` | Diskcache for drill slices; empty disables the disk layer |
 | `NZ_CACHE_DERIVED_DISK_SIZE_MB` | `256` | Size limit of the derived disk cache |
+| `NZ_CACHE_PREFERENCES_DISK_PATH` | `var/cache/mis_preferences` | Per-user Flat layouts; empty disables saves but keeps `Default` |
+| `NZ_CACHE_PREFERENCES_DISK_SIZE_MB` | `16` | Size limit of the Flat layout store |
 
 The control-table identifier is validated before being interpolated into the
 SQL statement. Dataset name and status are query parameters. In production,

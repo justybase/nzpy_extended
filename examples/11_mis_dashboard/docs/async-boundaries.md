@@ -27,7 +27,7 @@ arrives.
 | Operation | Rule in an async route/service |
 |---|---|
 | Async Netezza driver operation | Await the driver coroutine and do not wrap it in another thread. |
-| SQLite or other synchronous storage | Run it with `await asyncio.to_thread(...)`, or use a bounded dedicated executor. |
+| diskcache or other synchronous storage | Run it with `await asyncio.to_thread(...)`, or use a bounded dedicated executor. |
 | XLSX/XLSB generation | Offload the writer; do not call the synchronous writer directly from `async def`. |
 | Small file read/write | Prefer a synchronous FastAPI `def` route or offload it; size does not justify a hidden blocking call. |
 | Large Python aggregation | Push it into SQL or a bounded worker; `async def` alone does not make CPU work concurrent. |
@@ -35,7 +35,7 @@ arrives.
 | Background task | Retain the task reference, cancel it and await cancellation during shutdown. |
 
 The current implementation applies this boundary in
-`app/repositories/sqlite_snapshot.py` and
+`app/repositories/disk_snapshot.py` and
 `app/services/export_service.py` with `asyncio.to_thread`. The seed script is
 a synchronous CLI and is not part of the server event loop.
 
@@ -56,7 +56,7 @@ contract if the work is long-running.
 
 ## Review checklist for new code
 
-- Search every new `async def` for direct `open`, `Path` I/O, SQLite calls,
+- Search every new `async def` for direct `open`, `Path` I/O, diskcache calls,
   spreadsheet writers, `time.sleep` and long loops.
 - Confirm each blocking operation is either offloaded or intentionally moved
   to a synchronous FastAPI route.
