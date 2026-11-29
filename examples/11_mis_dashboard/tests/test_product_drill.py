@@ -1,0 +1,220 @@
+"""Unit tests for the product drill and the organization × product matrix."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from fakes import FakeRepository  # noqa: E402
+from app.core.roles import SessionUser  # noqa: E402
+from app.services import product_drill  # noqa: E402
+from app.services.report_service import ReportService  # noqa: E402
+
+REGION_COLS = ["region_id", "region_code", "region_name", "area_name", "seat_city"]
+REGIONS = [[1, "RCEN", "Central Region", "Dublin Area", "Dublin"],
+           [2, "RNOR", "Northern Region", "Border Area", "Sligo"]]
+BRANCH_COLS = ["branch_id", "branch_code", "branch_name", "region_id", "city",
+               "district", "open_date", "status"]
+BRANCHES = [[1, "DUB01", "Branch Dublin City Centre", 1, "Dublin", "City Centre",
+             "2012-01-01", "ACTIVE"],
+            [2, "BEL01", "Branch Belfast", 2, "Belfast", "North",
+             "2014-01-01", "ACTIVE"]]
+ADVISOR_COLS = ["advisor_id", "advisor_code", "first_name", "last_name",
+                "branch_id", "role", "hire_date", "status"]
+ADVISORS = [[1, "P0001", "Sean", "Murphy", 1, "Client Advisor", "2015-01-01", "ACTIVE"],
+            [2, "P0002", "Aoife", "Kelly", 1, "Investment Advisor", "2016-01-01", "ACTIVE"],
+            [3, "P0003", "John", "Doe", 2, "Client Advisor", "2017-01-01", "ACTIVE"]]
+PRODUCT_COLS = ["product_id", "product_code", "product_name", "product_group",
+                "product_subgroup", "is_balance_product"]
+PRODUCTS = [[1, "KRED_GOT", "Cash loan", "Loans", "Cash loans", 0],
+            [2, "KRED_HIP", "Mortgage loan", "Loans", "Mortgage loans", 0],
+            [3, "INW_FUN", "Investment funds", "Investments", "Funds", 1]]
+SALES_COLS = ["sale_id", "sale_date", "branch_id", "advisor_id", "product_id",
+              "channel_id", "customer_id", "amount", "commission", "sale_status"]
+SALES = [
+    [1, "2025-08-01", 1, 1, 1, 1, 100001, 8000.0, 64.0, "BOOKED"],
+    [2, "2025-09-05", 1, 1, 1, 1, 100002, 10000.0, 80.0, "BOOKED"],
+    [3, "2025-09-20", 1, 2, 2, 1, 100003, 20000.0, 160.0, "BOOKED"],
+    [4, "2025-10-03", 1, 1, 1, 1, 100004, 15000.0, 120.0, "BOOKED"],
+    [5, "2025-10-10", 2, 3, 3, 1, 100005, 5000.0, 40.0, "BOOKED"],
+    [6, "2025-10-11", 2, 3, 3, 1, 100006, 9000.0, 70.0, "CANCELLED"],
+]
+PERF_COLS = ["advisor_id", "perf_month", "plan_amount", "quality_score", "rating"]
+PERF = [
+    [1, "2025-09-01", 10000.0, 90, 5],
+    [1, "2025-10-01", 10000.0, 90, 5],
+    [2, "2025-09-01", 20000.0, 80, 4],
+    [2, "2025-10-01", 20000.0, 80, 4],
+    [3, "2025-09-01", 10000.0, 70, 3],
+    [3, "2025-10-01", 10000.0, 70, 3],
+]
+TABLES: dict[str, tuple[list[str], list[list[Any]]]] = {
+    "MIS_DIM_REGION": (REGION_COLS, REGIONS),
+    "MIS_DIM_BRANCH": (BRANCH_COLS, BRANCHES),
+    "MIS_DIM_ADVISOR": (ADVISOR_COLS, ADVISORS),
+    "MIS_DIM_PRODUCT": (PRODUCT_COLS, PRODUCTS),
+    "MIS_FACT_SALES": (SALES_COLS, SALES),
+    "MIS_FACT_ADVISOR_PERF": (PERF_COLS, PERF),
+}
+
+FULL_USER = SessionUser(code="NET_HEAD01", name="Network head", role="NETWORK_HEAD")
+BRANCH_USER = SessionUser(code="BR_DIR_BEL01", name="Branch director",
+                          role="BRANCH_DIRECTOR", branch_id=2)
+
+
+@pytest.fixture
+def service() -> ReportService:
+    return ReportService(FakeRepository(TABLES), ttl=60)
+
+
+async def test_product_groups_roll_up_booked_and_mix(service: ReportService) -> None:
+    payload = await service.product_level(
+        "group", None, "2025-09", "2025-10", FULL_USER)
+    assert payload["level"] == "group"
+    rows = {row["code"]: row for row in payload["rows"]}
+    assert set(rows) == {"LOANS", "INVESTMENTS"}
+    assert rows["LOANS"]["cells"]["amount"] == 45000.0
+    assert rows["LOANS"]["cells"]["deals"] == 3
+    assert rows["LOANS"]["cells"]["share"] == 90.0
+    assert rows["LOANS"]["child_count"] == 2
+    assert rows["LOANS"]["has_children"] is True
+    assert rows["INVESTMENTS"]["cells"]["amount"] == 5000.0
+    assert rows["INVESTMENTS"]["cells"]["share"] == 10.0
+    # Comparable Jul-Aug contains the 8,000 August booking.
+    assert rows["LOANS"]["cells"]["mom"] == 462.5
+    assert payload["total"]["cells"]["amount"] == 50000.0
+    assert payload["total"]["cells"]["share"] == 100.0
+
+
+async def test_group_level_can_use_an_independent_metrics_source(
+        service: ReportService, monkeypatch: pytest.MonkeyPatch) -> None:
+    original = product_drill._level_metrics
+
+    async def fake_level_metrics(cache: Any, level: str, selected: Any,
+                                 from_ym: str, to_ym: str) -> dict[str, Any]:
+        if level == "group":
+            # A deployment may read group rows from another table/database;
+            # these values deliberately do not equal the sum of subgroups.
+            return {code: {"amount": 999999.0, "deals": 1, "commission": 0.0}
+                    for _, code, _ in selected}
+        return await original(cache, level, selected, from_ym, to_ym)
+
+    monkeypatch.setattr(product_drill, "_level_metrics", fake_level_metrics)
+    groups = await service.product_level(
+        "group", None, "2025-09", "2025-10", FULL_USER)
+    subgroups = await service.product_level(
+        "subgroup", "LOANS", "2025-09", "2025-10", FULL_USER)
+
+    assert {row["cells"]["amount"] for row in groups["rows"]} == {999999.0}
+    assert groups["total"]["cells"]["amount"] == 1999998.0
+    assert subgroups["total"]["cells"]["amount"] == 45000.0
+    assert groups["total"]["cells"]["amount"] != subgroups["total"]["cells"]["amount"]
+
+
+async def test_product_subgroups_and_products_are_lazy(service: ReportService) -> None:
+    subgroups = await service.product_level(
+        "subgroup", "LOANS", "2025-09", "2025-10", FULL_USER)
+    assert subgroups["parent"] == {"code": "LOANS", "name": "Loans", "level": "group"}
+    rows = {row["code"]: row for row in subgroups["rows"]}
+    assert set(rows) == {"CASH_LOANS", "MORTGAGE_LOANS"}
+    assert rows["CASH_LOANS"]["cells"]["amount"] == 25000.0
+    assert rows["CASH_LOANS"]["child_count"] == 1
+    assert subgroups["total"]["cells"]["amount"] == 45000.0
+
+    products = await service.product_level(
+        "product", "CASH_LOANS", "2025-09", "2025-10", FULL_USER)
+    assert products["parent"]["name"] == "Cash loans"
+    assert [row["code"] for row in products["rows"]] == ["KRED_GOT"]
+    assert products["rows"][0]["cells"]["amount"] == 25000.0
+    assert products["rows"][0]["has_children"] is False
+    assert products["rows"][0]["subtitle"] == "Loans · Cash loans"
+
+
+async def test_product_drill_respects_user_scope(service: ReportService) -> None:
+    payload = await service.product_level(
+        "group", None, "2025-09", "2025-10", BRANCH_USER)
+    rows = {row["code"]: row for row in payload["rows"]}
+    assert rows["LOANS"]["cells"]["amount"] == 0.0
+    assert rows["INVESTMENTS"]["cells"]["amount"] == 5000.0
+    assert payload["total"]["cells"]["amount"] == 5000.0
+
+
+async def test_product_matrix_columns_and_values(service: ReportService) -> None:
+    payload = await service.product_matrix_level(
+        "region", None, "2025-09", "2025-10", FULL_USER)
+    keys = [column["key"] for column in payload["columns"]]
+    assert keys == ["code", "name", "total", "grp_loans", "grp_investments"]
+    assert payload["groups"][1]["label"] == "Booked by product group"
+    rows = {row["code"]: row for row in payload["rows"]}
+    assert rows["RCEN"]["cells"]["total"] == 45000.0
+    assert rows["RCEN"]["cells"]["grp_loans"] == 45000.0
+    assert rows["RCEN"]["cells"]["grp_investments"] == 0.0
+    assert rows["RNOR"]["cells"]["total"] == 5000.0
+    assert rows["RNOR"]["cells"]["grp_investments"] == 5000.0
+    assert payload["total"]["cells"]["total"] == 50000.0
+
+    branches = await service.product_matrix_level(
+        "branch", "RCEN", "2025-09", "2025-10", FULL_USER)
+    assert [row["code"] for row in branches["rows"]] == ["DUB01"]
+    advisors = await service.product_matrix_level(
+        "advisor", "DUB01", "2025-09", "2025-10", FULL_USER)
+    assert {row["code"] for row in advisors["rows"]} == {"P0001", "P0002"}
+
+
+async def test_product_matrix_subgroup_detail_builds_three_level_header(
+        service: ReportService) -> None:
+    payload = await service.product_matrix_level(
+        "region", None, "2025-09", "2025-10", FULL_USER, detail="subgroup")
+    keys = [column["key"] for column in payload["columns"]]
+    assert keys == [
+        "code", "name", "total",
+        "sg_loans_cash_loans", "sg_loans_mortgage_loans",
+        "sg_investments_funds",
+    ]
+    assert payload["groups"][1]["label"] == "Booked by group and subgroup"
+
+    header = payload["header_rows"]
+    assert len(header) == 3
+    assert header[0][2] == {
+        "label": "Booked value (€)", "colspan": 4, "align": "left",
+        "description": "Booked sales value in EUR. The header reads measure, "
+                       "then product group, then subgroup.",
+    }
+    assert header[1][0]["label"] == "All products"
+    assert header[1][0]["rowspan"] == 2
+    assert [(cell["label"], cell["colspan"]) for cell in header[1][1:]] == [
+        ("Loans", 2), ("Investments", 1)]
+    assert all(cell["group_start"] for cell in header[1][1:])
+    assert [cell["label"] for cell in header[2]] == [
+        "Cash loans", "Mortgage loans", "Funds"]
+    assert [cell["group_start"] for cell in header[2]] == [True, False, True]
+
+    rows = {row["code"]: row for row in payload["rows"]}
+    assert rows["RCEN"]["cells"]["total"] == 45000.0
+    assert rows["RCEN"]["cells"]["sg_loans_cash_loans"] == 25000.0
+    assert rows["RCEN"]["cells"]["sg_loans_mortgage_loans"] == 20000.0
+    assert rows["RCEN"]["cells"]["sg_investments_funds"] == 0.0
+    assert rows["RNOR"]["cells"]["total"] == 5000.0
+    assert rows["RNOR"]["cells"]["sg_investments_funds"] == 5000.0
+    assert payload["total"]["cells"]["sg_loans_cash_loans"] == 25000.0
+    assert payload["total"]["cells"]["total"] == 50000.0
+
+
+async def test_product_matrix_respects_user_scope(service: ReportService) -> None:
+    payload = await service.product_matrix_level(
+        "region", None, "2025-09", "2025-10", BRANCH_USER)
+    assert [row["code"] for row in payload["rows"]] == ["RNOR"]
+    assert payload["rows"][0]["cells"]["grp_investments"] == 5000.0
+    assert payload["total"]["cells"]["total"] == 5000.0
+
+    detailed = await service.product_matrix_level(
+        "region", None, "2025-09", "2025-10", BRANCH_USER, detail="subgroup")
+    assert [row["code"] for row in detailed["rows"]] == ["RNOR"]
+    assert detailed["rows"][0]["cells"]["sg_investments_funds"] == 5000.0
+    assert detailed["rows"][0]["cells"]["sg_loans_cash_loans"] == 0.0
+    assert detailed["total"]["cells"]["total"] == 5000.0

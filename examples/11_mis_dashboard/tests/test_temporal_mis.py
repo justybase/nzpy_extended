@@ -61,34 +61,14 @@ async def test_unknown_snapshot_is_rejected(service: TemporalMISService) -> None
         await service.performance("2026-08-16", "historical", "branch")
 
 
-async def test_scd2_history_and_dual_attribution(service: TemporalMISService) -> None:
-    hierarchy = await service.hierarchy("2026-08-15", "current")
-    assert any(change["advisor_code"] == "P0037" and
-               change["effective_date"] == "2026-08-08"
-               for change in hierarchy["changes"])
+async def test_scd2_attribution_preserves_network_total(
+        service: TemporalMISService) -> None:
     historical = await service.performance("2026-08-15", "historical", "branch")
     current = await service.performance("2026-08-15", "current", "branch")
     # Attribution may redistribute entities, but never changes the network total.
     h_total = next(k["value"] for k in historical["kpis"] if k["key"] == "mtd")
     c_total = next(k["value"] for k in current["kpis"] if k["key"] == "mtd")
     assert h_total == c_total
-
-
-async def test_hierarchy_excludes_future_hires(dataset, service: TemporalMISService) -> None:
-    selected = "2024-01-01"
-    hierarchy = await service.hierarchy(selected, "historical")
-    advisor_codes = {
-        advisor["code"]
-        for region in hierarchy["regions"]
-        for branch in region["branches"]
-        for advisor in branch["advisors"]
-    }
-    acols, arows = dataset["MIS_DIM_ADVISOR"]
-    expected = {
-        row[acols.index("advisor_code")] for row in arows
-        if str(row[acols.index("hire_date")])[:10] <= selected
-    }
-    assert advisor_codes == expected
 
 
 async def test_quality_gate_and_league_rules(service: TemporalMISService) -> None:

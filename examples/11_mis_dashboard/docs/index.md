@@ -17,6 +17,9 @@ controls required by a real reporting platform.
 | Navigate the code and extend it safely | [`implementation-guide.md`](implementation-guide.md) |
 | Understand tables, grain, keys and relationships | [`data_dictionary.md`](data_dictionary.md), [`erd.md`](erd.md) |
 | Understand ETL publication and cache recovery | [`cache.md`](cache.md) |
+| Understand the region/branch/advisor drill and its disk cache | [`hierarchy-drill.md`](hierarchy-drill.md) |
+| Understand the product drill and the organization × product matrices | [`product-drill.md`](product-drill.md) |
+| Understand the progress treatments and their accessibility contract | [`progress-gallery.md`](progress-gallery.md) |
 | Understand authentication and row scope | [`authentication.md`](authentication.md) |
 | Read API and data contracts | [`contracts/README.md`](contracts/README.md) |
 | See architecture decisions | [`adr/README.md`](adr/README.md) |

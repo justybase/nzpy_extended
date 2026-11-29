@@ -308,30 +308,35 @@ body { transition: background var(--transition), color var(--transition); }
 #topbar h1 { margin: 0 0 4px; font-size: 22px; font-weight: 650; letter-spacing: -.4px; }
 .page-subtitle { color: var(--muted); font-size: 13px; line-height: 1.6; }
 
-.toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.toolbar label { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
-.toolbar select {
-  min-width: 150px; padding: 6px 8px; border: 1px solid var(--border);
-  border-radius: var(--radius-sm); background: var(--panel); color: var(--text);
-  font-size: 13px; cursor: pointer;
+.toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.toolbar label {
+  display: flex; align-items: center; gap: 6px;
+  color: var(--muted); font-size: 10px; font-weight: 600;
 }
+.toolbar select {
+  min-width: 150px; height: 30px; padding: 3px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 1px; background: var(--panel); color: var(--text);
+  font-size: 11.5px; cursor: pointer;
+}
+#number-format-label #select-number-locale { min-width: 132px; }
 
 .user-badge {
-  display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px;
-  border: 1px solid var(--border); border-radius: var(--radius-pill);
-  background: var(--accent-softer); color: var(--accent); font-size: 12px;
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px;
+  border: 1px solid var(--border-strong); border-radius: 1px;
+  background: var(--accent-softer); color: var(--accent); font-size: 10.5px;
   font-weight: 600; white-space: nowrap;
 }
-.user-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 3px var(--good-soft); }
+.user-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 2px var(--good-soft); }
 
 .icon-btn {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 36px; height: 36px; padding: 0; border-radius: var(--radius-sm);
-  border: 1px solid var(--border); background: var(--panel); color: var(--muted);
+  width: 30px; height: 30px; padding: 0; border-radius: 1px;
+  border: 1px solid var(--border-strong); background: var(--panel); color: var(--muted);
   cursor: pointer; transition: color var(--transition), border-color var(--transition), background var(--transition);
 }
-.icon-btn:hover { color: var(--text); border-color: var(--border-strong); background: var(--panel-2); }
-.icon-btn svg { width: 17px; height: 17px; }
+.icon-btn:hover { color: var(--text); border-color: var(--border-strong); background: var(--panel-3); }
+.icon-btn svg { width: 15px; height: 15px; }
 :root[data-theme="dark"] .icon-btn .icon-moon,
 :root:not([data-theme="dark"]) .icon-btn .icon-sun { display: none; }
 
@@ -694,15 +699,320 @@ table.grid tr.drillable td:first-child::after { content: "›"; margin-left: 6px
 .comparison-delta.good { color: var(--good); }
 .comparison-delta.negative { color: var(--bad); }
 
-.org-grid { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(420px, 1fr); gap: 20px; }
-.org-tree { padding: 20px; }
-.org-region, .org-branch { border-top: 1px solid var(--border); padding: 10px 0 0; margin-top: 10px; }
-.org-region summary, .org-branch summary { cursor: pointer; font-weight: 700; }
-.org-region summary span, .org-branch summary span { color: var(--muted); font-size: 11px; margin-left: 7px; }
-.org-branch { margin-left: 16px; }
-.org-advisors { display: grid; gap: 6px; padding: 9px 0 3px 18px; }
-.org-advisors span { display: flex; justify-content: space-between; gap: 10px; }
-.org-advisors small { color: var(--muted); }
+/* ------------------------------------------- hierarchy drill (dense BI report) */
+.drill-report {
+  margin: 0; border-radius: 1px; border: 1px solid var(--border-strong);
+  box-shadow: none; background: var(--panel); color: var(--text);
+}
+.drill-report .card-head {
+  padding: 6px 9px; background: var(--panel);
+  border-bottom: 1px solid var(--border-strong);
+}
+.drill-report .card-head h2 { font-size: 12.5px; font-weight: 700; letter-spacing: 0; }
+.drill-report .card-sub { font-size: 10px; margin-top: 1px; color: var(--muted); }
+/* Export actions belong to the dense report chrome, not to the spacious
+   dashboard cards: keep the same square radius, 10px type and compact height
+   as the toolbar and the table controls. */
+.drill-report .card-actions { gap: 5px; }
+.drill-report .card-actions .btn {
+  padding: 1px 8px; font-size: 10px; line-height: 1.5;
+  border-radius: 1px;
+}
+.drill-report .card-actions .btn:not(.primary) {
+  border-color: var(--border-strong);
+}
+.drill-report .card-actions .btn.primary:hover { box-shadow: none; }
+.drill-toolbar {
+  display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+  padding: 3px 6px; border-bottom: 1px solid var(--border-strong);
+  background: var(--panel-3);
+}
+.drill-search {
+  flex: 0 1 190px; max-width: 210px; padding: 2px 5px;
+  font-size: 10.5px; border: 1px solid var(--border-strong); border-radius: 1px;
+  background: var(--panel); color: var(--text);
+}
+.drill-search:focus { outline: none; border-color: var(--accent); box-shadow: none; }
+.drill-hint { color: var(--muted); font-size: 9.5px; font-variant-numeric: tabular-nums; }
+.drill-auto {
+  display: inline-flex; align-items: center; gap: 3px;
+  color: var(--muted); font-size: 9.5px; white-space: nowrap; cursor: pointer;
+}
+.drill-auto[hidden] { display: none; }
+.drill-auto input {
+  width: 12px; height: 12px; margin: 0; accent-color: var(--accent);
+}
+.drill-toolbar-spacer { flex: 1; }
+.drill-toolbar .btn {
+  padding: 1px 6px; font-size: 10px; border-radius: 1px;
+  border-color: var(--border-strong); background: var(--panel); line-height: 1.5;
+}
+.drill-toolbar .btn:hover { background: var(--panel-3); border-color: var(--border-strong); }
+/* Keep these two button widths stable: "Expanding…" must not push the
+   neighbouring controls, and Flat keeps the buttons mounted but disabled. */
+.drill-toolbar #drill-expand,
+.drill-toolbar #drill-collapse { min-width: 76px; }
+.density-switch {
+  display: inline-flex; border: 1px solid var(--border-strong); border-radius: 1px;
+  overflow: hidden; background: var(--panel);
+}
+.density-switch button {
+  padding: 1px 7px; border: 0; border-radius: 0; background: var(--panel);
+  color: var(--muted); font-size: 10px; line-height: 1.5; cursor: pointer;
+}
+.density-switch button + button { border-left: 1px solid var(--border-strong); }
+.density-switch button:hover:not(.is-active) { background: var(--panel-3); }
+.density-switch button.is-active { background: var(--accent-2); color: var(--accent-contrast); }
+/* Inline builder for columns calculated in this browser. */
+.drill-column-form {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 5px 8px;
+  padding: 6px 8px 7px; background: var(--panel-2);
+  border-bottom: 1px solid var(--border-strong);
+}
+.drill-column-form[hidden] { display: none; }
+.dcf-field { display: flex; flex-direction: column; gap: 1px; }
+.dcf-field > label {
+  color: var(--muted); font-size: 8.5px; font-weight: 700;
+  letter-spacing: .35px; text-transform: uppercase;
+}
+.dcf-name { flex: 0 1 160px; }
+.dcf-formula { flex: 1 1 260px; min-width: 200px; position: relative; }
+.dcf-dec { flex: 0 0 64px; }
+.dcf-field input, .dcf-field select {
+  height: 20px; padding: 1px 4px; font-size: 10.5px;
+  border: 1px solid var(--border-strong); border-radius: 1px;
+  background: var(--panel); color: var(--text);
+}
+.dcf-field input:focus, .dcf-field select:focus {
+  outline: none; border-color: var(--accent);
+}
+.dcf-actions { display: flex; gap: 4px; padding-bottom: 1px; }
+.dcf-actions .btn {
+  padding: 1px 7px; font-size: 10px; border-radius: 1px;
+  border-color: var(--border-strong); background: var(--panel); line-height: 1.5;
+}
+.dcf-actions .btn.primary {
+  background: var(--accent-2); color: var(--accent-contrast);
+  border-color: var(--accent-2);
+}
+.dcf-help, .dcf-preview, .dcf-error {
+  flex: 1 0 100%; font-size: 9.5px; line-height: 1.45;
+}
+.dcf-help { color: var(--muted); }
+.dcf-help code {
+  padding: 0 2px; background: var(--panel-3); color: var(--text-soft);
+  font: 9px var(--font-mono);
+}
+.dcf-preview { color: var(--text-soft); min-height: 14px; font-variant-numeric: tabular-nums; }
+.dcf-suggest {
+  position: absolute; z-index: 30; top: calc(100% + 2px); left: 0; right: 0;
+  max-height: 180px; overflow: auto; padding: 2px;
+  background: var(--panel); border: 1px solid var(--border-strong);
+  border-radius: 2px; box-shadow: 0 10px 24px rgba(15, 37, 48, .22);
+}
+.dcf-suggest[hidden] { display: none; }
+.dcf-suggest-item {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; width: 100%; padding: 3px 5px; border: 0; border-radius: 2px;
+  background: transparent; color: var(--text); font: inherit;
+  font-size: 10.5px; text-align: left; cursor: pointer;
+}
+.dcf-suggest-item small {
+  color: var(--muted-2); font: 9px var(--font-mono);
+}
+.dcf-suggest-item:hover, .dcf-suggest-item.is-active {
+  background: var(--accent-soft);
+}
+.dcf-suggest-empty { padding: 4px 6px; color: var(--muted); font-size: 10px; }
+.dcf-preview.is-invalid, .dcf-error { color: var(--bad); }
+.dcf-error { font-weight: 600; }
+.dcf-error[hidden] { display: none; }
+.drill-table tbody td { padding-top: 1px; padding-bottom: 1px; }
+.drill-row { cursor: default; }
+.dgrid-table .dgrid-name.is-expandable { cursor: cell; }
+.drill-row-region td { background: var(--panel-2); font-weight: 700; }
+.drill-row-branch td { background: var(--panel-3); font-weight: 600; }
+.drill-row-advisor td { background: var(--panel); font-weight: 400; }
+.drill-row:hover td, .drill-total:hover td { background: var(--accent-softer); }
+.drill-row.is-loading td { color: var(--muted); }
+.drill-total td {
+  background: var(--panel-3); font-weight: 700;
+  border-top: 1px solid var(--border-strong);
+  border-bottom: 1px solid var(--border-strong);
+}
+/* Product views share the spreadsheet cell selection of the hierarchy drill. */
+.product-grid tbody td { cursor: cell; }
+.product-grid tbody td .drill-chevron { cursor: pointer; }
+.product-grid .dgrid-name.is-expandable { cursor: cell; }
+.product-matrix-grid tbody td:nth-child(n+4) { border-left: 1px solid var(--border); }
+.product-report #product-drill-expand,
+.product-report #product-drill-collapse,
+.product-report #product-matrix-expand,
+.product-report #product-matrix-collapse { min-width: 76px; }
+.drill-name { white-space: nowrap; }
+.drill-chevron {
+  display: inline-grid; place-items: center; width: 12px; height: 12px;
+  margin-right: 3px; padding: 0; border: 0; border-radius: 0;
+  background: transparent; color: var(--muted); cursor: pointer;
+  vertical-align: -2px;
+}
+.drill-chevron:hover { color: var(--accent-2); background: transparent; }
+.drill-chevron::before {
+  content: ""; width: 0; height: 0;
+  border-left: 3px solid currentColor;
+  border-top: 3px solid transparent;
+  border-bottom: 3px solid transparent;
+  transform-origin: 30% 50%; transition: transform .1s ease;
+}
+.drill-chevron.open::before { transform: rotate(90deg); }
+.drill-chevron.drill-leaf { visibility: hidden; cursor: default; }
+.drill-row.is-loading .drill-chevron::before {
+  width: 8px; height: 8px; border: 1.5px solid #4a6f8f;
+  border-top-color: transparent; border-radius: 50%;
+  animation: spin .7s linear infinite;
+}
+
+.dgrid-wrap { max-height: calc(100vh - 190px); }
+.dgrid-table { border-collapse: separate; border-spacing: 0; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.dgrid-table thead th { position: sticky; background: var(--panel-3); }
+.dgrid-table thead .dgrid-group-row th {
+  top: 0; z-index: 4; height: 21px; padding: 2px 6px; text-align: center;
+  background: var(--panel-3); color: var(--text-soft);
+  border-bottom: 1px solid var(--border-strong);
+  border-left: 1px solid var(--border-strong);
+  font-size: 9px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase;
+}
+.dgrid-table thead .dgrid-group-row th:first-child { border-left: 0; text-align: left; }
+.dgrid-table thead .dgrid-col-row th {
+  top: 21px; z-index: 3; padding: 2px 6px; white-space: nowrap;
+  background: var(--panel-2); color: var(--text-soft);
+  border-bottom: 1px solid var(--border-strong);
+  font-size: 9.5px; font-weight: 600; letter-spacing: 0; text-transform: none; line-height: 1.2;
+}
+.dgrid-table th.num, .dgrid-table td.num { text-align: right; }
+.dgrid-table tbody td {
+  padding: 1px 6px; font-size: 10.5px; line-height: 1.45;
+  white-space: nowrap; border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+.dgrid-table tbody td:last-child { border-right: 0; }
+.dgrid-table .dgrid-name { min-width: 230px; }
+.dgrid-table .dgrid-name small { display: inline; margin-left: 5px; color: var(--muted-2); font-size: 9px; font-weight: 400; }
+.dgrid-table .dgrid-code { color: var(--muted); font: 9.5px var(--font-mono); }
+.dgrid-table td.neg { color: var(--bad); }
+.dgrid-table th:nth-child(1), .dgrid-table td:nth-child(1) { width: 64px; min-width: 64px; }
+.dgrid-table thead th:nth-child(1) { left: 0; z-index: 5; }
+.dgrid-table thead .dgrid-col-row th:nth-child(2) { left: 64px; z-index: 5; }
+.dgrid-table tbody td:nth-child(-n+2) { position: sticky; background: var(--panel); z-index: 1; }
+.dgrid-table tbody td:nth-child(1) { left: 0; }
+.dgrid-table tbody td:nth-child(2) { left: 64px; }
+.dgrid-table:not(.is-flat) th:nth-child(3), .dgrid-table:not(.is-flat) td:nth-child(3),
+.dgrid-table:not(.is-flat) th:nth-child(7), .dgrid-table:not(.is-flat) td:nth-child(7),
+.dgrid-table:not(.is-flat) th:nth-child(11), .dgrid-table:not(.is-flat) td:nth-child(11) { border-left: 1px solid var(--border-strong); }
+.dgrid-table tbody tr.drill-total td:nth-child(-n+2) { background: var(--panel-3); }
+.dgrid-table tbody tr:hover td:nth-child(-n+2) { background: var(--accent-softer); }
+.dstatus { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font-size: 9.5px; }
+.dstatus::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--muted-2); }
+.dstatus-good { color: var(--good); } .dstatus-good::before { background: var(--good); }
+.dstatus-warning { color: var(--warn); } .dstatus-warning::before { background: var(--warn); }
+.dstatus-critical { color: var(--bad); } .dstatus-critical::before { background: var(--bad); }
+.dgrid-custom-head { box-shadow: inset 3px 0 0 var(--accent-soft); }
+.drill-col-remove {
+  display: inline-grid; place-items: center; width: 12px; height: 12px;
+  margin-left: 4px; padding: 0; border: 0; border-radius: 2px;
+  background: transparent; color: var(--muted-2); font: 10px/1 var(--font-mono);
+  cursor: pointer; vertical-align: 0;
+}
+.drill-col-remove:hover { color: var(--bad); background: var(--panel-3); }
+
+/* Spreadsheet-like cell selection: the table is a data surface, not prose. */
+.dgrid-table, .dgrid-table * { user-select: none; -webkit-user-select: none; }
+.dgrid-table tbody td { cursor: cell; }
+.dgrid-table tbody td .drill-chevron { cursor: pointer; }
+.dgrid-table tbody td.is-selected { background: var(--accent-soft) !important; }
+.dgrid-table tbody td.is-selected.is-active {
+  outline: 1px solid var(--accent); outline-offset: -1px;
+}
+.dgrid-table tbody td.is-selected.neg,
+.dgrid-table tbody td.is-selected.neg .dprogress b { color: var(--bad); }
+
+/* Progress gauge — a neutral alternative to the traffic-light status. */
+.dgrid-table tbody td.dgrid-progress { border-left: 1px solid var(--border-strong); }
+.dprogress { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.dprogress b {
+  min-width: 34px; text-align: right; color: var(--text-soft); font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.dbattery {
+  position: relative; display: inline-block; width: 26px; height: 11px;
+  padding: 1px; border: 1px solid var(--muted-2); border-radius: 2px;
+  background: var(--panel); vertical-align: -1px;
+}
+.dbattery::after {
+  content: ""; position: absolute; right: -3px; top: 2px; width: 2px;
+  height: 5px; border-radius: 0 1px 1px 0; background: var(--muted-2);
+}
+.dbattery i {
+  display: block; height: 100%; border-radius: 1px; background: var(--accent);
+}
+.dbattery.is-complete i { background: var(--accent-2); }
+
+.drill-tip {
+  position: fixed; z-index: 95; max-width: 300px; padding: 7px 9px;
+  border-radius: 2px; background: #1f2a33; color: #f2f6f8;
+  font-size: 10.5px; line-height: 1.45;
+  box-shadow: 0 6px 18px rgba(15, 37, 48, .22);
+  pointer-events: none; opacity: 0; transform: translateY(-2px);
+  transition: opacity .1s ease, transform .1s ease;
+}
+.drill-tip.is-visible { opacity: 1; transform: none; }
+.drill-tip[hidden] { display: none; }
+
+.table-menu {
+  position: fixed; z-index: 96; min-width: 215px; padding: 4px;
+  background: var(--panel); border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  box-shadow: 0 12px 30px rgba(15, 37, 48, .22);
+  color: var(--text); font-size: 11px;
+}
+.table-menu[hidden] { display: none; }
+.table-menu button {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 18px; width: 100%; padding: 5px 7px; border: 0; border-radius: 2px;
+  background: transparent; color: inherit; font: inherit; text-align: left;
+  cursor: pointer;
+}
+.table-menu button:hover, .table-menu button:focus-visible {
+  background: var(--panel-3); outline: none;
+}
+.table-menu button:disabled {
+  color: var(--muted-2); cursor: default; background: transparent;
+}
+.table-menu .menu-shortcut { color: var(--muted); font: 9.5px var(--font-mono); }
+.table-menu .menu-sep {
+  height: 1px; margin: 3px 4px; padding: 0; background: var(--border);
+  border-radius: 0; font-size: 0;
+}
+
+/* Quiet footer under the report: orientation, not decoration. */
+.drill-legend {
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 18px;
+  padding: 7px 9px 8px; border-top: 1px solid var(--border-strong);
+  background: var(--panel-2); color: var(--muted);
+  font-size: 10px; line-height: 1.55;
+}
+.drill-legend-head {
+  display: flex; flex-direction: column; gap: 1px; flex: 0 0 118px;
+}
+.drill-legend-title {
+  color: var(--text-soft); font-size: 8.5px; font-weight: 700;
+  letter-spacing: .6px; text-transform: uppercase;
+}
+.drill-legend-hint { color: var(--muted-2); font-size: 9px; }
+.drill-legend-grid { display: flex; flex-wrap: wrap; gap: 3px 18px; flex: 1 1 520px; }
+.drill-legend p { flex: 1 1 230px; max-width: 440px; margin: 0; }
+.drill-legend b { color: var(--text-soft); font-weight: 600; }
+.drill-legend .dstatus { font-size: 10px; }
 
 .league-rules { padding: 16px 20px; line-height: 1.7; color: var(--text-soft); }
 .league-rules b { color: var(--text); margin-right: 4px; }
@@ -715,6 +1025,231 @@ table.grid tr.drillable td:first-child::after { content: "›"; margin-left: 6px
 .quality-check.status-fail { border-top-color: var(--bad); }
 .quality-status { font-size: 10px; letter-spacing: 1px; font-weight: 800; color: var(--muted); }
 .quality-value { font-size: 24px; font-weight: 750; margin: 8px 0; font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------- progress gallery */
+.progress-preview {
+  margin-bottom: 12px; border-radius: 1px;
+  border-color: var(--border-strong); box-shadow: none;
+}
+.progress-preview .card-head {
+  padding: 7px 10px; border-bottom: 1px solid var(--border-strong);
+}
+.progress-preview .card-head h2 { font-size: 12.5px; }
+.progress-preview .card-sub { font-size: 10px; }
+.pg-picker {
+  display: flex; flex-direction: column; gap: 2px;
+  color: var(--muted); font-size: 9px; font-weight: 700;
+  letter-spacing: .35px; text-transform: uppercase;
+}
+.pg-picker select {
+  min-width: 168px; height: 30px; padding: 3px 8px;
+  border: 1px solid var(--border-strong); border-radius: 1px;
+  background: var(--panel-2); color: var(--text);
+  font-size: 11.5px; text-transform: none;
+}
+.pg-table {
+  width: 100%; border-collapse: collapse;
+  font-size: 11.5px; font-variant-numeric: tabular-nums;
+}
+.pg-table th {
+  position: sticky; top: 0; z-index: 1;
+  padding: 6px 10px; border-bottom: 1px solid var(--border-strong);
+  background: var(--panel-2); color: var(--muted);
+  font-size: 9px; font-weight: 700; letter-spacing: .45px;
+  text-align: left; text-transform: uppercase;
+}
+.pg-table td {
+  padding: 4px 10px; border-bottom: 1px solid var(--border);
+}
+.pg-table tr:last-child td { border-bottom: 0; }
+.pg-table th.num, .pg-table td.num { text-align: right; }
+.pg-table tr.is-total td {
+  background: var(--panel-3); border-top: 1px solid var(--border-strong);
+  font-weight: 700;
+}
+.pg-entity { font-weight: 600; }
+.pg-table small {
+  display: block; margin-top: 1px;
+  color: var(--muted-2); font-size: 9px; font-weight: 400;
+}
+.pg-progress-cell .pg-visual { justify-content: flex-end; width: 100%; }
+
+.pg-section { margin-top: 16px; }
+.pg-section-head {
+  display: flex; align-items: flex-end; justify-content: space-between;
+  gap: 10px 18px; flex-wrap: wrap; margin-bottom: 8px;
+}
+.pg-section-head h2 { margin: 0; font-size: 14px; }
+.pg-section-head p {
+  max-width: 780px; margin: 2px 0 0;
+  color: var(--muted); font-size: 10.5px; line-height: 1.5;
+}
+.pg-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.pg-gallery {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 10px;
+}
+.pg-card {
+  display: flex; flex-direction: column; gap: 7px;
+  padding: 10px 12px 11px;
+  border: 1px solid var(--border-strong); border-radius: 1px;
+  background: var(--panel);
+}
+.pg-card.is-active {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.pg-card-head { display: flex; align-items: flex-start; gap: 8px; }
+.pg-index {
+  padding: 1px 4px; border: 1px solid var(--border);
+  color: var(--muted-2); font: 9px var(--font-mono); line-height: 1.4;
+}
+.pg-card-title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.pg-card h3 { margin: 0; font-size: 12px; font-weight: 700; }
+.pg-tag {
+  color: var(--accent); font-size: 8.5px; font-weight: 700;
+  letter-spacing: .5px; text-transform: uppercase;
+}
+.pg-desc {
+  min-height: 42px; margin: 0;
+  color: var(--muted); font-size: 10.5px; line-height: 1.5;
+}
+.pg-samples {
+  display: flex; flex-direction: column; gap: 4px;
+  padding-top: 6px; border-top: 1px solid var(--border);
+}
+.pg-sample {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; min-height: 22px;
+}
+.pg-sample-label {
+  color: var(--muted); font-size: 8.5px; font-weight: 700;
+  letter-spacing: .4px; text-transform: uppercase;
+}
+.pg-card-foot {
+  display: flex; align-items: flex-end; justify-content: space-between;
+  gap: 8px; margin-top: auto; padding-top: 4px;
+}
+.pg-best { color: var(--muted-2); font-size: 9px; line-height: 1.4; }
+.pg-use { padding: 1px 6px; font-size: 9.5px; border-radius: 1px; }
+
+/* One visual vocabulary, twelve renderers. The number is always present. */
+.pg-visual {
+  display: inline-flex; align-items: center; gap: 7px;
+  color: var(--muted); white-space: nowrap;
+}
+.pg-visual.is-good { --pg-color: var(--good); --pg-soft: var(--good-soft); }
+.pg-visual.is-warning { --pg-color: var(--warn); --pg-soft: var(--warn-soft); }
+.pg-visual.is-critical { --pg-color: var(--bad); --pg-soft: var(--bad-soft); }
+.pg-visual.is-neutral { --pg-color: var(--muted); --pg-soft: var(--panel-3); }
+.pg-graphic { display: inline-flex; align-items: center; }
+.pg-value {
+  min-width: 42px; color: var(--text-soft);
+  font-size: 10.5px; font-weight: 600; text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.pg-battery-shell {
+  position: relative; display: inline-block;
+  width: 36px; height: 14px; padding: 1px;
+  border: 1px solid var(--muted-2); border-radius: 2px;
+  background: var(--panel);
+}
+.pg-battery-shell::after {
+  content: ""; position: absolute; right: -3px; top: 3px;
+  width: 2px; height: 6px; border-radius: 0 1px 1px 0;
+  background: var(--muted-2);
+}
+.pg-battery-shell i {
+  display: block; height: 100%; border-radius: 1px;
+  background: var(--pg-color);
+}
+.pg-track {
+  position: relative; display: inline-block;
+  width: 88px; height: 7px; overflow: hidden;
+  border: 1px solid var(--border); border-radius: 1px;
+  background: var(--panel-3);
+}
+.pg-track i { display: block; height: 100%; background: var(--pg-color); }
+.pg-bullet-track { overflow: visible; width: 100px; }
+.pg-bullet-track .pg-target {
+  position: absolute; top: -2px; bottom: -2px; left: 83.333%;
+  width: 1px; background: var(--text-soft);
+}
+.pg-segments, .pg-dots { display: inline-flex; align-items: center; gap: 2px; }
+.pg-segments i {
+  width: 6px; height: 9px;
+  border: 1px solid var(--border); background: var(--panel-3);
+}
+.pg-segments i.is-on { border-color: var(--pg-color); background: var(--pg-color); }
+.pg-dots i {
+  width: 5px; height: 5px; border-radius: 50%;
+  border: 1px solid var(--border); background: var(--panel-3);
+}
+.pg-dots i.is-on { border-color: var(--pg-color); background: var(--pg-color); }
+.pg-signal { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px; }
+.pg-signal i {
+  width: 4px; border: 1px solid var(--border); background: var(--panel-3);
+}
+.pg-signal i:nth-child(1) { height: 5px; }
+.pg-signal i:nth-child(2) { height: 8px; }
+.pg-signal i:nth-child(3) { height: 11px; }
+.pg-signal i:nth-child(4) { height: 14px; }
+.pg-signal i.is-on { border-color: var(--pg-color); background: var(--pg-color); }
+.pg-ring { display: inline-flex; width: 28px; height: 28px; }
+.pg-ring svg { display: block; width: 100%; height: 100%; }
+.pg-gauge { display: inline-flex; width: 46px; height: 26px; }
+.pg-gauge svg { display: block; width: 100%; height: 100%; }
+.pg-heat {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 2px 6px; border: 1px solid var(--pg-color);
+  background: var(--pg-soft); color: var(--pg-color);
+}
+.pg-heat b { font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.pg-heat span {
+  font-size: 8.5px; font-weight: 700;
+  letter-spacing: .4px; text-transform: uppercase;
+}
+.pg-threshold {
+  position: relative; display: inline-flex;
+  width: 104px; height: 8px;
+  border: 1px solid var(--border); background: var(--panel-3);
+}
+.pg-threshold span { height: 100%; }
+.pg-zone-critical { flex: 95; background: var(--bad-soft); }
+.pg-zone-warning { flex: 5; background: var(--warn-soft); }
+.pg-zone-good { flex: 20; background: var(--good-soft); }
+.pg-threshold .pg-marker {
+  position: absolute; top: -3px; bottom: -3px; width: 2px;
+  background: var(--text); transform: translateX(-1px);
+}
+.pg-visual-status { gap: 6px; }
+.pg-status {
+  display: inline-flex; align-items: center; padding: 1px 5px;
+  border: 1px solid transparent; border-radius: 1px;
+  background: var(--pg-soft); color: var(--pg-color);
+  font-size: 9px; font-weight: 700;
+}
+.pg-thermo {
+  position: relative; display: inline-block;
+  width: 9px; height: 24px; margin-bottom: 5px;
+  border: 1px solid var(--muted-2); border-radius: 4px 4px 0 0;
+  background: var(--panel);
+}
+.pg-thermo i {
+  position: absolute; left: 1px; right: 1px; bottom: 1px;
+  border-radius: 2px 2px 0 0; background: var(--pg-color);
+}
+.pg-thermo-bulb {
+  position: absolute; left: 50%; bottom: -7px;
+  width: 11px; height: 11px; border-radius: 50%;
+  background: var(--pg-color); transform: translateX(-50%);
+}
+@media screen and (max-width: 640px) {
+  .pg-table .pg-optional { display: none; }
+  .pg-gallery { grid-template-columns: minmax(0, 1fr); }
+  .pg-section-head { align-items: flex-start; }
+  .pg-desc { min-height: 0; }
+}
 
 /* ---------------------------------- daily MIS brief (print-friendly) */
 .brief { max-width: 210mm; margin: 0 auto; }
@@ -751,6 +1286,7 @@ table.grid tr.drillable td:first-child::after { content: "›"; margin-left: 6px
     box-shadow: none; border: 1px solid #bbb; border-radius: 4px;
     break-inside: avoid; background: #fff;
   }
+  .pg-card { break-inside: avoid; }
   .brief { max-width: 190mm; }
   .brief-kpis { gap: 6px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .kpi { padding: 8px 10px; }
@@ -789,15 +1325,35 @@ table.grid tr.drillable td:first-child::after { content: "›"; margin-left: 6px
   .page-subtitle { line-height: 1.7; max-width: 1000px; }
 
   .toolbar {
-    width: 100%; padding: 14px 16px; gap: 12px 18px;
-    background: var(--panel); border: 1px solid var(--border);
-    border-radius: var(--radius); box-shadow: var(--shadow-xs);
+    width: 100%; padding: 7px 10px; gap: 6px 12px;
+    background: var(--panel); border: 1px solid var(--border-strong);
+    border-radius: 1px; box-shadow: none;
   }
-  .toolbar label { flex-direction: column; align-items: flex-start; gap: 6px; font-size: 11px; font-weight: 600; }
-  .toolbar select { min-width: 142px; height: 38px; padding: 6px 10px; background: var(--panel-2); }
-  .user-badge { margin-left: auto; white-space: normal; max-width: 300px; line-height: 1.5; }
-  #btn-charts-pdf { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); min-height: 38px; }
-  #btn-charts-pdf:hover { background: var(--accent-2); border-color: var(--accent-2); }
+  .toolbar label {
+    flex-direction: column; align-items: flex-start; gap: 3px;
+    font-size: 9px; font-weight: 700; letter-spacing: .35px;
+    text-transform: uppercase;
+  }
+  .toolbar select {
+    min-width: 130px; height: 30px; padding: 3px 8px;
+    background: var(--panel-2); font-size: 11.5px;
+  }
+  #as-of-label select, #preset-label select,
+  #from-label select, #to-label select, #dim-label select {
+    width: 112px; min-width: 112px;
+  }
+  #preset-label select, #from-label select, #to-label select {
+    width: 126px; min-width: 126px;
+  }
+  #attribution-label select { width: 145px; min-width: 145px; }
+  #number-format-label #select-number-locale { width: 125px; min-width: 125px; }
+  .user-badge { margin-left: auto; white-space: normal; max-width: 320px; line-height: 1.35; }
+  #btn-charts-pdf {
+    min-height: 30px; padding: 4px 9px; font-size: 10.5px;
+    background: var(--panel); color: var(--text);
+    border-color: var(--border-strong); border-radius: 1px;
+  }
+  #btn-charts-pdf:hover { background: var(--panel-3); border-color: var(--border-strong); }
 
   .kpi-grid, .chart-grid, .score-grid { gap: 16px; margin-bottom: 22px; }
   .kpi { padding: 20px; }
@@ -865,7 +1421,8 @@ table.grid tr.drillable td:first-child::after { content: "›"; margin-left: 6px
   #user-box select { max-width: 360px; margin: 0; }
   #cache-box { display: none; }
   .chart-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .org-grid { grid-template-columns: minmax(0, 1fr); }
+  .drill-search { max-width: none; }
+  .dgrid-wrap { max-height: 480px; }
   .league-rules { line-height: 1.6; }
 }
 
@@ -873,10 +1430,11 @@ table.grid tr.drillable td:first-child::after { content: "›"; margin-left: 6px
   #main { padding: 22px 16px 32px; }
   #topbar h1 { font-size: 27px; }
   .page-eyebrow { font-size: 9px; }
-  .toolbar { gap: 12px; padding: 14px; }
+  .toolbar { gap: 8px 10px; padding: 9px 12px; }
   .toolbar label { flex: 1 1 40%; min-width: 0; }
-  .toolbar select { min-width: 0; width: 100%; }
+  .toolbar select { min-width: 0; width: 100%; height: 32px; }
   .toolbar .user-badge { max-width: 100%; }
+  #btn-charts-pdf { min-height: 32px; }
   .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .kpi { padding: 16px 12px; }
   .kpi .kpi-value { font-size: 23px; }
@@ -902,4 +1460,301 @@ table.grid tr.drillable td:first-child::after { content: "›"; margin-left: 6px
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation-duration: .001ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
+}
+
+/* The drill report deliberately ignores the large-screen table defaults:
+   it is a dense management report, not a spacious dashboard card. */
+.drill-report table.grid th,
+.drill-report table.grid td {
+  padding: 1px 8px; font-size: 10.5px; line-height: 1.35;
+}
+.drill-report table.grid thead .dgrid-group-row th {
+  height: 19px; padding: 1px 6px; font-size: 9px; line-height: 1.2;
+}
+.drill-report table.grid thead .dgrid-col-row th {
+  top: 19px; padding: 1px 6px; font-size: 9.5px; line-height: 1.2;
+}
+.drill-report table.grid tbody td {
+  padding: 1px 6px; border-bottom: 1px solid #e1e6ea; border-right: 1px solid #e1e6ea;
+}
+.drill-report table.grid tbody td:last-child { border-right: 0; }
+.drill-report table.grid th.num,
+.drill-report table.grid td.num { padding-right: 8px; }
+.drill-report table.grid tbody tr:nth-child(even) { background: transparent; }
+.drill-report .dgrid-wrap { max-height: calc(100vh - 190px); }
+/* Nine-digit amounts need a little more air between the dense numeric cells. */
+#dgrid table.grid:not(.is-flat) td.num,
+#dgrid table.grid:not(.is-flat) thead th.num {
+  padding-left: 10px;
+  padding-right: 12px;
+}
+
+/* "Comfortable" rows: a little more air, still denser than a generic table.
+   This block follows the dense defaults above so it wins without !important. */
+.drill-report table.grid.is-comfortable th,
+.drill-report table.grid.is-comfortable td {
+  padding: 3px 10px; font-size: 11px; line-height: 1.5;
+}
+.drill-report table.grid.is-comfortable thead .dgrid-group-row th {
+  height: 26px; padding: 3px 8px; font-size: 9.5px; line-height: 1.2;
+}
+.drill-report table.grid.is-comfortable thead .dgrid-col-row th {
+  top: 26px; padding: 4px 8px; font-size: 10px; line-height: 1.2;
+}
+.drill-report table.grid.is-comfortable th.num,
+.drill-report table.grid.is-comfortable td.num { padding-right: 10px; }
+.drill-report table.grid.is-comfortable .dgrid-name { min-width: 250px; }
+.drill-report table.grid.is-comfortable .dgrid-name small { font-size: 9.5px; }
+.drill-report table.grid.is-comfortable .dgrid-code { font-size: 10px; }
+.drill-report table.grid.is-comfortable .dstatus { font-size: 10px; }
+
+/* The pinned hierarchy edge keeps a full-height rule. The generic dense rule
+   above targets tbody td with higher specificity, so repeat it here. A border
+   on a sticky table cell is painted at the cell's original position in
+   Chromium and scrolls away; an inset shadow moves with the cell, so the line
+   stays put at every horizontal scroll offset. */
+.drill-report table.grid:not(.is-flat) tbody td:nth-child(2),
+.drill-report table.grid:not(.is-flat) thead .dgrid-col-row th:nth-child(2),
+.drill-report table.grid:not(.is-flat) thead .dgrid-group-row th:nth-child(1) {
+  border-right: 0;
+  box-shadow: inset -2px 0 0 var(--muted-2),
+    5px 0 8px -4px rgba(15, 37, 48, .46);
+}
+
+/* Nested product matrix: measure -> product group -> product subgroup.
+   Fixed 21px header rows keep the sticky offsets in product-views.js aligned.
+   Code and Name span all three rows and stay frozen while the band scrolls. */
+.drill-report table.grid.product-matrix-detail thead .pv-header-row th {
+  height: 21px; padding: 2px 8px; line-height: 17px; white-space: nowrap;
+}
+.drill-report table.grid.product-matrix-detail thead th:not(.pv-sortable) {
+  cursor: default;
+}
+.drill-report table.grid.product-matrix-detail thead th.pv-sticky-code,
+.drill-report table.grid.product-matrix-detail thead th.pv-sticky-name {
+  position: sticky; top: 0; z-index: 6; background: var(--panel-3);
+}
+.drill-report table.grid.product-matrix-detail thead th.pv-sticky-code {
+  left: 0;
+}
+.drill-report table.grid.product-matrix-detail thead th.pv-sticky-name {
+  left: 64px;
+  box-shadow: inset -2px 0 0 var(--muted-2),
+    5px 0 8px -4px rgba(15, 37, 48, .46);
+}
+.drill-report table.grid.product-matrix-detail:not(.is-flat)
+  thead .dgrid-group-row th:nth-child(1) {
+  border-right: 1px solid var(--border-strong);
+  box-shadow: none;
+}
+/* The generic dense grid marks columns 3/7/11. With 21 subgroup leaves those
+   positions are not group boundaries; keep the rule only at the band start. */
+.drill-report table.grid.product-matrix-detail:not(.is-flat)
+  thead .dgrid-col-row th:nth-child(3),
+.drill-report table.grid.product-matrix-detail:not(.is-flat) thead th:nth-child(7),
+.drill-report table.grid.product-matrix-detail:not(.is-flat) thead th:nth-child(11) {
+  border-left: 1px solid var(--border);
+}
+.drill-report table.grid.product-matrix-detail:not(.is-flat) tbody td:nth-child(7),
+.drill-report table.grid.product-matrix-detail:not(.is-flat) tbody td:nth-child(11) {
+  border-left: 1px solid var(--border);
+}
+/* In the nested matrix Code/Name rowspan from the upper header rows, so the
+   leaf row's second cell is an ordinary product subgroup, not the frozen Name
+   column. The generic :nth-child(2) rule would paint the frozen-pane shadow
+   on that product column; the real frozen edge is th.pv-sticky-name. */
+.drill-report table.grid.product-matrix-detail:not(.is-flat)
+  thead .dgrid-col-row th:nth-child(2) {
+  border-right: 1px solid var(--border);
+  box-shadow: none;
+}
+
+/* Group boundaries are one level heavier than subgroup boundaries: the
+   existing 1px grid rule stays, and an inset rule adds contrast without
+   changing the column geometry. Subgroups keep the lighter 1px line. */
+.drill-report table.grid.product-matrix-detail tbody td.pv-level-group,
+.drill-report table.grid.product-matrix-detail thead .pv-header-row th.pv-level-group {
+  border-left-color: var(--border-strong);
+  box-shadow: inset 1px 0 0 var(--border-strong);
+}
+/* The measure band is the outermost level. A single 1px inset keeps the
+   frozen organization columns distinct without reading thicker than the
+   ordinary 1px grid lines that sit right next to it. */
+.drill-report table.grid.product-matrix-detail:not(.is-flat) tbody td:nth-child(2),
+.drill-report table.grid.product-matrix-detail thead th.pv-sticky-name {
+  box-shadow: inset -1px 0 0 var(--muted-2),
+    4px 0 7px -5px rgba(15, 37, 48, .38);
+}
+/* The 1px inset above is the whole separator. The first measure cell's own
+   left border would add a second pixel at the same boundary, so the hierarchy
+   edge would read twice as thick as every other column rule. Drop that border
+   only on the cells that touch the frozen Name column. */
+.drill-report table.grid.product-matrix-detail:not(.is-flat) tbody td:nth-child(3),
+.drill-report table.grid.product-matrix-detail:not(.is-flat)
+  thead .pv-header-row:first-child th:nth-child(3),
+.drill-report table.grid.product-matrix-detail:not(.is-flat)
+  thead .pv-header-row:nth-child(2) th:nth-child(2),
+.drill-report table.grid.product-matrix-detail:not(.is-flat)
+  thead .dgrid-col-row th:nth-child(1) {
+  border-left: 0;
+}
+.drill-report table.grid.product-matrix-detail thead .dgrid-col-row th + th {
+  border-left: 1px solid var(--border);
+}
+.drill-report table.grid.product-matrix-detail thead .dgrid-col-row th.pv-level-group {
+  border-left: 1px solid var(--border);
+}
+.drill-report table.grid.product-matrix-detail.is-flat
+  thead .dgrid-col-row th.pv-level-group {
+  box-shadow: inset 1px 0 0 var(--border-strong);
+}
+.drill-report table.grid.product-matrix-detail.is-flat
+  tbody td.pv-level-group {
+  box-shadow: inset 2px 0 0 var(--border-strong);
+}
+
+/* ------------------------------------- flat density (Excel-style surface) */
+/* Fixed geometry is part of the virtualization contract: the row window in
+   app.js assumes a 21px body row and a 38px two-row header. */
+.drill-report table.grid.is-flat {
+  table-layout: fixed; width: max-content; min-width: 0;
+  border-collapse: separate; border-spacing: 0;
+  background: var(--panel); font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.drill-report table.grid.is-flat thead th { position: sticky; }
+.drill-report table.grid.is-flat thead .flat-letter-row th {
+  top: 0; z-index: 7; height: 18px; padding: 0 4px;
+  background: var(--panel-3); color: var(--muted);
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-strong);
+  font: 9px/17px var(--font-mono); text-align: center;
+  user-select: none;
+}
+.drill-report table.grid.is-flat thead .flat-letter-row .flat-corner {
+  left: 0; z-index: 9; width: 42px; min-width: 42px;
+  cursor: pointer;
+}
+.drill-report table.grid.is-flat thead .flat-letter-row .flat-corner:hover {
+  background: var(--accent-soft); color: var(--text);
+}
+.drill-report table.grid.is-flat thead .flat-letter-row .flat-letter {
+  cursor: pointer;
+}
+.drill-report table.grid.is-flat thead .flat-letter-row .flat-letter:hover {
+  background: var(--accent-soft); color: var(--text);
+}
+.drill-report table.grid.is-flat thead .flat-letter-row .flat-letter.is-selected {
+  background: var(--accent-soft); color: var(--accent-2); font-weight: 700;
+}
+.drill-report table.grid.is-flat thead .dgrid-col-row th {
+  top: 18px; z-index: 6; height: 20px; padding: 0 6px;
+  background: var(--panel-2); color: var(--text-soft);
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border-strong);
+  font-size: 9.5px; font-weight: 600; line-height: 19px; letter-spacing: 0;
+  text-transform: none; white-space: nowrap;
+}
+.drill-report table.grid.is-flat thead .dgrid-col-row th:nth-child(1) {
+  left: 0; z-index: 9; width: 42px; min-width: 42px;
+  background: var(--panel-3);
+  border-right: 1px solid var(--border-strong);
+}
+.drill-report table.grid.is-flat thead .flat-letter-row th:nth-child(2),
+.drill-report table.grid.is-flat thead .dgrid-col-row th:nth-child(2) {
+  left: 42px; z-index: 8;
+}
+.drill-report table.grid.is-flat thead .flat-letter-row th:nth-child(3),
+.drill-report table.grid.is-flat thead .dgrid-col-row th:nth-child(3) {
+  left: 106px; z-index: 8;
+}
+.drill-report table.grid.is-flat tbody tr { height: 21px; }
+.drill-report table.grid.is-flat tbody td,
+.drill-report table.grid.is-flat tbody th {
+  height: 20px; padding: 0 6px; line-height: 19px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  font-size: 10.5px;
+}
+.drill-report table.grid.is-flat tbody td:last-child { border-right: 0; }
+.drill-report table.grid.is-flat tbody th.flat-rownum {
+  position: sticky; left: 0; z-index: 4;
+  width: 42px; min-width: 42px; padding: 0;
+  background: var(--panel-3); color: var(--muted);
+  font: 9px/19px var(--font-mono); font-weight: 400;
+  text-align: center; cursor: pointer; user-select: none;
+  border-right: 1px solid var(--border-strong);
+}
+.drill-report table.grid.is-flat tbody th.flat-rownum:hover {
+  background: var(--accent-soft); color: var(--text);
+}
+.drill-report table.grid.is-flat tbody th.flat-rownum.is-selected {
+  background: var(--accent-soft); color: var(--accent-2); font-weight: 700;
+}
+.drill-report table.grid.is-flat tbody td:nth-child(2),
+.drill-report table.grid.is-flat tbody td:nth-child(3) {
+  position: sticky; z-index: 3; background: var(--panel);
+}
+.drill-report table.grid.is-flat tbody td:nth-child(2) {
+  left: 42px; width: 64px; min-width: 64px;
+}
+.drill-report table.grid.is-flat tbody td:nth-child(3) { left: 106px; }
+.drill-report table.grid.is-flat tbody tr.drill-total td,
+.drill-report table.grid.is-flat tbody tr.drill-total td:nth-child(2),
+.drill-report table.grid.is-flat tbody tr.drill-total td:nth-child(3) {
+  background: var(--panel-3);
+}
+.drill-report table.grid.is-flat tbody tr.drill-total th.flat-rownum {
+  background: var(--panel-3);
+}
+.drill-report table.grid.is-flat tbody tr:hover td,
+.drill-report table.grid.is-flat tbody tr:hover th.flat-rownum {
+  background: var(--accent-softer);
+}
+/* Keep the frozen-pane rule pinned: an inset shadow follows a sticky cell,
+   unlike a border, which Chromium paints at the original table position. */
+.drill-report table.grid.is-flat tbody td:nth-child(3),
+.drill-report table.grid.is-flat thead .dgrid-col-row th:nth-child(3),
+.drill-report table.grid.is-flat thead .flat-letter-row th:nth-child(3) {
+  border-right: 0;
+  box-shadow: inset -2px 0 0 var(--muted-2),
+    5px 0 8px -4px rgba(15, 37, 48, .46);
+}
+.drill-report table.grid.is-flat tbody td:nth-child(4),
+.drill-report table.grid.is-flat tbody td:nth-child(8),
+.drill-report table.grid.is-flat tbody td:nth-child(12),
+.drill-report table.grid.is-flat tbody td:nth-child(16),
+.drill-report table.grid.is-flat thead .dgrid-col-row th:nth-child(4),
+.drill-report table.grid.is-flat thead .dgrid-col-row th:nth-child(8),
+.drill-report table.grid.is-flat thead .dgrid-col-row th:nth-child(12),
+.drill-report table.grid.is-flat thead .dgrid-col-row th:nth-child(16) {
+  border-left: 1px solid var(--border-strong);
+}
+.drill-report table.grid.is-flat tbody tr.flat-spacer { height: 0; }
+.drill-report table.grid.is-flat tbody tr.flat-spacer td {
+  padding: 0; border: 0; background: var(--panel);
+  font-size: 0; line-height: 0; pointer-events: none;
+}
+.drill-report table.grid.is-flat tbody td.empty {
+  text-align: left; color: var(--muted);
+  font-size: 10.5px; line-height: 19px;
+}
+
+/* A sticky table cell's border is painted at its original position in
+   Chromium, so the header's bottom rule scrolls away and the first body row
+   appears to touch the labels. Paint the boundary with an absolutely
+   positioned pseudo-element: it belongs to the sticky cell, moves with it and
+   keeps the header/body separator visible at every scroll offset. */
+.drill-report table.grid thead .dgrid-group-row th::after,
+.drill-report table.grid thead .dgrid-col-row th::after,
+.drill-report table.grid.is-flat thead .flat-letter-row th::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: var(--border-strong);
+  pointer-events: none;
 }

@@ -36,6 +36,7 @@ demo dataset:
 | `mis.sql` | `Demo-MIS-SQL-2026!` | `MIS_SQL_DEV01` | MIS SQL developer |
 | `network.head` | `Demo-Network-2026!` | `NET_HEAD01` | Head of network |
 | `regional.director` | `Demo-Region-2026!` | `REG_DIR_RNOR` | Regional director (North Region) |
+| `regional.west` | `Demo-West-2026!` | `REG_DIR_RWES` | Regional director (West Region); auto-expands West in the hierarchy drill |
 | `branch.director` | `Demo-Branch-2026!` | `BR_DIR_BEL01` | Branch director (Belfast Branch) |
 | `customer.advisor` | `Demo-Advisor-2026!` | `ADV_DEMO_P0001` | Customer advisor (P0001) |
 | `hq.full` | `Demo-HQ-2026!` | `HQ_FULL01` | HQ full access |

@@ -10,6 +10,12 @@ layout invariants on the pages that changed most recently:
       the print emulation hides the sidebar
     - authentication: the tester logs in, switches users; pickers lock to the
       allowed scope; the badge updates
+    - backend-owned rows: an intercepted group response with values that do
+      not equal the sum of its children stays verbatim after expansion
+    - progress gallery: twelve treatments render, the live preview switches
+      method, and the gallery fits the viewport
+    - hierarchy drill: a region head starts expanded, can opt out, and the
+      preference survives a reload
 
 Screenshots are saved to tools/screenshots/ for manual review. Any failed
 assertion exits with a non-zero code and a message — the screenshots are
@@ -77,6 +83,17 @@ def sign_in_as_tester(page) -> None:
     page.wait_for_selector("#app:not([hidden])", state="visible", timeout=15000)
 
 
+def switch_persona(page, code: str, expected: str) -> None:
+    """Switch the tester persona and wait for the badge, not a fixed delay."""
+    page.select_option("#user-select", code)
+    page.wait_for_function(
+        "(text) => (document.querySelector('#user-badge')?.textContent || '')"
+        ".includes(text)",
+        arg=expected,
+        timeout=20000,
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--base", default="http://127.0.0.1:8481")
@@ -100,6 +117,24 @@ def main() -> int:
               page.locator("#select-from option").first.text_content()
               and page.locator("#select-to option").first.text_content(),
               "month labels are missing")
+        filter_panel = page.evaluate("""() => {
+          const bar = document.querySelector('.toolbar');
+          const barStyle = getComputedStyle(bar);
+          const select = document.querySelector('#select-from');
+          const label = document.querySelector('#from-label');
+          return {
+            radius: barStyle.borderRadius,
+            shadow: barStyle.boxShadow,
+            selectHeight: Math.round(select.getBoundingClientRect().height),
+            labelTransform: getComputedStyle(label).textTransform,
+          };
+        }""")
+        check("filter panel matches table chrome",
+              filter_panel["radius"] == "1px"
+              and filter_panel["shadow"] == "none"
+              and filter_panel["selectHeight"] == 30
+              and filter_panel["labelTransform"] == "uppercase",
+              str(filter_panel))
         check("overview has decision insight area",
               wait_for(page, "#insights") and page.locator("#insights .insight").count() >= 1)
         check("overview has plan KPI",
@@ -119,10 +154,6 @@ def main() -> int:
               page.locator("#performance-table tbody tr").count() > 0)
         check("as-of context visible", "2026-08-15" in (page.text_content("#page-subtitle") or ""))
         page.screenshot(path=str(out_dir / "01b_daily_performance.png"))
-
-        open_menu(page, "Organization history")
-        check("SCD2 hierarchy renders", wait_for(page, ".org-region"))
-        check("transfer history renders", page.locator("#org-change-table tbody tr").count() > 0)
 
         open_menu(page, "Champions League")
         try:
@@ -175,6 +206,37 @@ def main() -> int:
               len(re.findall(rb"/Type\s*/Page\b", pdf)) == 1)
         page.emulate_media(media="screen")
 
+        # ------------------------------------------------- progress gallery
+        print("Progress gallery")
+        open_menu(page, "Progress gallery")
+        check("progress gallery renders",
+              wait_for(page, "#progress-gallery .pg-card")
+              and page.locator("#progress-gallery .pg-card").count() == 12,
+              f"cards={page.locator('#progress-gallery .pg-card').count()}")
+        check("progress gallery shows every treatment",
+              page.locator("#progress-gallery .pg-sample .pg-visual").count() == 36,
+              f"visuals={page.locator('#progress-gallery .pg-sample .pg-visual').count()}")
+        check("progress live preview renders",
+              page.locator("#progress-preview-body tr").count() > 0,
+              f"rows={page.locator('#progress-preview-body tr').count()}")
+        check("progress gallery no horizontal overflow", no_horizontal_overflow(page))
+        page.screenshot(path=str(out_dir / "04_progress_gallery.png"), full_page=True)
+        page.select_option("#progress-method-select", "ring")
+        check("progress method switches the live preview",
+              wait_for(page, "#progress-preview-body .pg-visual-ring"))
+        page.locator('.pg-card[data-method="heat"] .pg-use').click()
+        check("progress gallery card switches the method",
+              wait_for(page, "#progress-preview-body .pg-visual-heat")
+              and page.locator("#progress-method-select").input_value() == "heat")
+        page.wait_for_timeout(400)
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.wait_for_timeout(250)
+        check("progress gallery mobile fits",
+              no_horizontal_overflow(page)
+              and page.locator("#progress-preview-body .pg-visual").first.is_visible())
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.wait_for_timeout(250)
+
         # --------------------------------------------------- role switcher
         print("Role switcher")
         open_menu(page, "My results")
@@ -188,8 +250,10 @@ def main() -> int:
               f"count={page.locator('#user-select option').count()}")
 
         # switch to an advisor user -> picker must lock to a single option
-        page.select_option("#user-select", "ADV_P0001")
-        page.wait_for_timeout(700)
+        switch_persona(page, "ADV_P0001", "Advisor")
+        page.wait_for_function(
+            "document.querySelectorAll('#entity-select option').length === 1",
+            timeout=15000)
         badge = page.text_content("#user-badge") or ""
         check("badge shows the advisor role", "Advisor" in badge, badge)
         opts = page.locator("#entity-select option").count()
@@ -198,8 +262,11 @@ def main() -> int:
         page.screenshot(path=str(out_dir / "04_role_advisor.png"))
 
         # switch to a branch manager -> picker lists only their branch
-        page.select_option("#user-select", "BM_DUB01")
-        page.wait_for_timeout(700)
+        switch_persona(page, "BM_DUB01", "Branch manager")
+        page.wait_for_function(
+            "document.querySelectorAll('#entity-select option').length > 0"
+            " && document.querySelectorAll('#entity-select option').length <= 10",
+            timeout=15000)
         badge = page.text_content("#user-badge") or ""
         check("badge shows the manager role", "Branch manager" in badge, badge)
         opts = page.locator("#entity-select option").count()
@@ -222,10 +289,36 @@ def main() -> int:
         page.screenshot(path=str(out_dir / "06_report_scoped.png"))
 
         # back to the analyst
-        page.select_option("#user-select", "NET01")
-        page.wait_for_timeout(700)
+        switch_persona(page, "NET01", "Network analyst")
         badge = page.text_content("#user-badge") or ""
         check("badge back to analyst", "Network analyst" in badge, badge)
+
+        # ------------------------------------- optional default expansion
+        print("Region-scoped default expansion")
+        switch_persona(page, "AM_RWES", "Area manager")
+        open_menu(page, "Hierarchy drill")
+        check("region head sees the auto-expand control",
+              wait_for(page, "#drill-auto-wrap:not([hidden])"))
+        branch_rows = page.locator("#dgrid tbody tr[data-key^='branch:']")
+        check("region head hierarchy starts expanded",
+              wait_for(page, "#dgrid tbody tr[data-key^='branch:']")
+              and branch_rows.count() > 0,
+              f"branches={branch_rows.count()}")
+        check("auto-expand is on by default",
+              page.locator("#drill-auto-expand").is_checked())
+        page.locator("#drill-auto-expand").uncheck()
+        page.reload(wait_until="domcontentloaded")
+        wait_for(page, "#dgrid table")
+        page.wait_for_timeout(400)
+        check("auto-expand opt-out survives reload",
+              not page.locator("#drill-auto-expand").is_checked()
+              and page.locator("#dgrid tbody tr[data-key^='branch:']").count() == 0)
+        page.locator("#drill-auto-expand").check()
+        check("auto-expand can be turned back on",
+              wait_for(page, "#dgrid tbody tr[data-key^='branch:']")
+              and page.locator("#dgrid tbody tr[data-key^='branch:']").count() > 0)
+        page.screenshot(path=str(out_dir / "04b_auto_expand.png"))
+        switch_persona(page, "NET01", "Network analyst")
 
         # Narrow layouts: navigation, KPI values and pickers must fit.
         print("Responsive layouts")
@@ -257,6 +350,64 @@ def main() -> int:
             expect(page.locator(".ledger-table tbody tr").first).to_be_visible()
             check(f"{width}px: ledger fits", no_horizontal_overflow(page))
             page.screenshot(path=str(out_dir / f"08_ledger_{width}.png"))
+
+        # ------------------------------------------ backend-owned parent rows
+        print("Backend-owned aggregation")
+        page.set_viewport_size({"width": 1440, "height": 900})
+        sentinel = 987654321.0
+
+        def inflate_group_payload(route) -> None:
+            response = route.fetch()
+            payload = response.json()
+            if payload.get("level") == "group" and payload.get("rows"):
+                payload["rows"][0]["cells"]["amount"] = sentinel
+                payload["rows"][0]["cells"]["deals"] = 1
+                payload["total"]["cells"]["amount"] = sentinel
+            route.fulfill(response=response, json=payload)
+
+        page.route("**/api/product-drill?*", inflate_group_payload)
+        page.goto(args.base + "/?page=product_drill&from=2025-09&to=2026-08"
+                  "&as_of=2026-08-15&attribution=historical",
+                  wait_until="networkidle")
+        page.wait_for_selector("#product-drill-grid table", timeout=30000)
+        page.locator('.density-option[data-density="compact"]').click()
+        page.wait_for_selector("#product-drill-grid table:not(.is-flat)",
+                               timeout=15000)
+        group_row = page.locator(
+            '#product-drill-grid tbody tr[data-key^="group:"]').first
+        group_amount = group_row.locator('td[data-col="amount"]').inner_text()
+        total_amount = page.locator(
+            '#product-drill-grid tr.drill-total td[data-col="amount"]'
+        ).inner_text()
+        check("group row displays backend value", "987" in group_amount,
+              group_amount)
+        check("total row displays backend value", "987" in total_amount,
+              total_amount)
+
+        group_row.locator(".drill-chevron").click()
+        page.wait_for_selector(
+            '#product-drill-grid tbody tr[data-key^="subgroup:"]',
+            timeout=15000)
+        page.wait_for_timeout(300)
+        parent_after = page.locator(
+            '#product-drill-grid tbody tr[data-key^="group:"]'
+        ).first.locator('td[data-col="amount"]').inner_text()
+        total_after = page.locator(
+            '#product-drill-grid tr.drill-total td[data-col="amount"]'
+        ).inner_text()
+        child_amounts = page.locator(
+            '#product-drill-grid tbody tr[data-key^="subgroup:"] '
+            'td[data-col="amount"]').all_inner_texts()
+        check("expanding children does not rewrite the parent",
+              parent_after == group_amount, parent_after)
+        check("expanding children does not rewrite the total",
+              total_after == total_amount, total_after)
+        check("expanded children keep their own values",
+              bool(child_amounts) and all("987" not in value
+                                          for value in child_amounts),
+              str(child_amounts[:3]))
+        page.screenshot(path=str(out_dir / "09_backend_owned_rows.png"))
+        page.unroute("**/api/product-drill?*")
 
         browser.close()
 

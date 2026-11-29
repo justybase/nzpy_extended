@@ -41,12 +41,6 @@ class PerformanceResponse(BaseModel):
     charts: list[ChartData] = Field(default_factory=list)
 
 
-class HierarchyResponse(BaseModel):
-    reporting_context: ReportingContext
-    regions: list[dict[str, Any]] = Field(default_factory=list)
-    changes: list[dict[str, Any]] = Field(default_factory=list)
-
-
 class LeagueResponse(BaseModel):
     reporting_context: ReportingContext
     level: str

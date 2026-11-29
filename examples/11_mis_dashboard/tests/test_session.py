@@ -201,6 +201,12 @@ async def test_named_demo_personas_use_the_same_scope_policy(
     assert regional_branches and all(
         branch["region_name"] == "North Region" for branch in regional_branches)
 
+    west = await session.resolve("REG_DIR_RWES")
+    west_branches = await people.branch_list(west)
+    assert west.role == "REGIONAL_DIRECTOR"
+    assert west_branches and all(
+        branch["region_name"] == "West Region" for branch in west_branches)
+
     branch = await session.resolve("BR_DIR_BEL01")
     assert [row["code"] for row in await people.branch_list(branch)] == ["BEL01"]
 

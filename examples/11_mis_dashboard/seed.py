@@ -933,6 +933,7 @@ def gen_users(advisors: list[list[Any]]) -> Iterator[list[Any]]:
         ["MIS_SQL_DEV01", "MIS SQL Developer", "MIS_SQL_DEVELOPER", None, None, None],
         ["NET_HEAD01", "Head of Sales Network", "NETWORK_HEAD", None, None, None],
         ["REG_DIR_RNOR", "North Region Director", "REGIONAL_DIRECTOR", None, None, 1],
+        ["REG_DIR_RWES", "West Region Director", "REGIONAL_DIRECTOR", None, None, 2],
         ["BR_DIR_BEL01", "Belfast Branch Director", "BRANCH_DIRECTOR", None, 1, 1],
         ["ADV_DEMO_P0001", "Customer Advisor P0001", "CUSTOMER_ADVISOR",
          advisor[0], advisor[4], branch_region_by_id[advisor[4]]],

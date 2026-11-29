@@ -13,6 +13,7 @@ Responsibilities:
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 from typing import Any
 
 from cachetools import TTLCache
@@ -20,15 +21,28 @@ from cachetools import TTLCache
 from app.core.roles import SessionUser
 from app.repositories import AsOfMISRepository, ScopedMISRepository
 from app.repositories.base import MISRepository
-from app.services import reporting
+from app.services import hierarchy_drill, product_drill, product_matrix, reporting
+from app.services.derived_disk_cache import DerivedDiskCache
+
+# Bump when the derived payload shape changes (for example new column
+# descriptions) so an old disk entry is not served indefinitely.
+HIERARCHY_CACHE_VERSION = 3
+PRODUCT_CACHE_VERSION = 3
 
 
 class ReportService:
-    def __init__(self, repository: MISRepository, ttl: int = 120, maxsize: int = 512) -> None:
+    def __init__(self, repository: MISRepository, ttl: int = 120, maxsize: int = 512,
+                 derived_disk_path: str | Path | None = None,
+                 derived_disk_size_mb: int = 256,
+                 derived_disk_ttl: int | None = None) -> None:
         self._repository = repository
         self._cache: TTLCache[Any, dict[str, Any]] = TTLCache(
             maxsize=maxsize, ttl=ttl
         )
+        self._disk = (DerivedDiskCache(derived_disk_path,
+                                       size_limit_mb=derived_disk_size_mb,
+                                       ttl_seconds=derived_disk_ttl)
+                      if derived_disk_path else None)
 
     # -- report payloads ----------------------------------------------------
 
@@ -160,6 +174,431 @@ class ReportService:
         self._cache[cache_key] = payload
         return payload
 
+    async def hierarchy_level(self, level: str, parent: str | None,
+                              from_: str | None, to: str | None,
+                              user: SessionUser | None = None,
+                              as_of: str | None = None,
+                              attribution: str = "historical") -> dict[str, Any]:
+        """One level of the Region → branch → advisor drill tree.
+
+        Unlike a full report, this returns only the requested level, so the UI
+        can expand a single node without transferring the whole hierarchy.
+        Scope, cache keys and freshness follow the same rules as report builds.
+        """
+        payload = await self._hierarchy_level_payload(
+            level, parent, from_, to, user, as_of, attribution)
+        # Presentation policy is intentionally added after the payload cache:
+        # the aggregation payload is data, while the default expansion is a
+        # per-user UI preference. It can change without invalidating the data.
+        response = dict(payload)
+        response["default_expansion"] = hierarchy_drill.default_expansion(
+            user, level, response.get("rows", []))
+        return response
+
+    async def _hierarchy_level_payload(self, level: str, parent: str | None,
+                                       from_: str | None, to: str | None,
+                                       user: SessionUser | None,
+                                       as_of: str | None,
+                                       attribution: str) -> dict[str, Any]:
+        if attribution not in ("historical", "current"):
+            raise ValueError("attribution must be 'historical' or 'current'")
+        audit: dict[str, Any] | None = None
+        if as_of is not None:
+            acols, arows = await self._repository.get_table("MIS_AUDIT_SNAPSHOT_LOAD")
+            audit = next((dict(zip(acols, row)) for row in arows
+                          if str(row[acols.index("snapshot_date")])[:10] == as_of), None)
+            if audit is None:
+                raise ValueError(f"Snapshot {as_of} is unavailable")
+            if (audit["status"] != "PASS"
+                    or str(audit["source_max_date"])[:10] != as_of):
+                raise ValueError(f"Snapshot {as_of} failed the reporting quality gate")
+            to = min(to or as_of[:7], as_of[:7])
+            if from_ is not None and from_ > to:
+                from_ = to
+
+        if from_ is None or to is None:
+            months = await reporting.available_months(self._repository)
+            if not months:
+                raise reporting.DataNotReady("MIS_FACT_SALES is empty — run: python seed.py")
+            from_ = from_ or months[0]
+            to = to or months[-1]
+        if from_ > to:
+            from_, to = to, from_
+
+        scope = user.code if user and not user.has_full_scope else "full"
+        snapshot_id = self._snapshot_id()
+        key = ("hierarchy", HIERARCHY_CACHE_VERSION, snapshot_id, scope, level,
+               parent or "", from_, to, as_of, attribution)
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
+        disk_key = DerivedDiskCache.key(*key)
+        if self._disk is not None:
+            persisted = await self._disk.get(disk_key)
+            if persisted is not None:
+                self._cache[key] = persisted
+                return persisted
+        payload = await hierarchy_drill.build_level(
+            self._repo_for(user, as_of, attribution), level, parent, from_, to)
+        payload["freshness"] = self._freshness()
+        if as_of is not None and audit is not None:
+            data_through = str(audit["source_max_date"])[:10]
+            payload["reporting_context"] = {
+                "as_of": as_of, "data_through": data_through,
+                "load_id": audit["load_id"], "loaded_at": audit["loaded_at"],
+                "attribution": attribution,
+                "complete": audit["status"] == "PASS" and data_through == as_of,
+            }
+        self._cache[key] = payload
+        if self._disk is not None:
+            await self._disk.set(disk_key, payload)
+        return payload
+
+    async def hierarchy_export(self, from_: str | None, to: str | None,
+                               user: SessionUser | None = None,
+                               as_of: str | None = None,
+                               attribution: str = "historical") -> dict[str, Any]:
+        """Full authorized hierarchy table used by the XLSX/XLSB export."""
+        if attribution not in ("historical", "current"):
+            raise ValueError("attribution must be 'historical' or 'current'")
+        audit: dict[str, Any] | None = None
+        if as_of is not None:
+            acols, arows = await self._repository.get_table("MIS_AUDIT_SNAPSHOT_LOAD")
+            audit = next((dict(zip(acols, row)) for row in arows
+                          if str(row[acols.index("snapshot_date")])[:10] == as_of), None)
+            if audit is None:
+                raise ValueError(f"Snapshot {as_of} is unavailable")
+            if (audit["status"] != "PASS"
+                    or str(audit["source_max_date"])[:10] != as_of):
+                raise ValueError(f"Snapshot {as_of} failed the reporting quality gate")
+            to = min(to or as_of[:7], as_of[:7])
+            if from_ is not None and from_ > to:
+                from_ = to
+
+        if from_ is None or to is None:
+            months = await reporting.available_months(self._repository)
+            if not months:
+                raise reporting.DataNotReady("MIS_FACT_SALES is empty — run: python seed.py")
+            from_ = from_ or months[0]
+            to = to or months[-1]
+        if from_ > to:
+            from_, to = to, from_
+
+        scope = user.code if user and not user.has_full_scope else "full"
+        key = ("hierarchy-export", HIERARCHY_CACHE_VERSION,
+               self._snapshot_id(), scope, from_, to, as_of, attribution)
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
+        payload = await hierarchy_drill.build_export(
+            self._repo_for(user, as_of, attribution), from_, to)
+        payload["freshness"] = self._freshness()
+        if as_of is not None and audit is not None:
+            data_through = str(audit["source_max_date"])[:10]
+            payload["reporting_context"] = {
+                "as_of": as_of, "data_through": data_through,
+                "load_id": audit["load_id"], "loaded_at": audit["loaded_at"],
+                "attribution": attribution,
+                "complete": audit["status"] == "PASS" and data_through == as_of,
+            }
+        self._cache[key] = payload
+        return payload
+
+    async def hierarchy_flat(self, from_: str | None, to: str | None,
+                             user: SessionUser | None = None,
+                             as_of: str | None = None,
+                             attribution: str = "historical") -> dict[str, Any]:
+        """All leaf rows for the Excel-style Flat density.
+
+        Flat ignores the region/branch group rows, so it returns only nodes
+        without children (advisors in the demo). It reuses the cached full
+        export payload rather than making the browser fetch every level.
+        """
+        export = await self.hierarchy_export(
+            from_, to, user, as_of, attribution)
+        keys = [column["key"] for column in export["columns"]]
+        identity = {"level", "code", "name", "detail"}
+        measure_keys = [key for key in keys if key not in identity]
+        status_keys = {label: key for key, label
+                       in hierarchy_drill.STATUS_LABELS.items()}
+
+        def cells_from(values: list[Any]) -> dict[str, Any]:
+            raw = dict(zip(keys, values))
+            cells = {key: raw.get(key) for key in measure_keys}
+            cells["status"] = status_keys.get(
+                str(cells.get("status")), "neutral")
+            cells["code"] = raw.get("code")
+            cells["name"] = raw.get("name")
+            return cells
+
+        export_rows = export.get("rows", [])
+        total_cells = cells_from(export_rows[0]) if export_rows else {}
+        rows: list[dict[str, Any]] = []
+        region_name = ""
+        branch_name = ""
+        for values in export_rows[1:]:
+            raw = dict(zip(keys, values))
+            level = raw.get("level")
+            if level == "Region":
+                region_name = str(raw.get("name") or "")
+                branch_name = ""
+                continue
+            if level == "Branch":
+                branch_name = str(raw.get("name") or "")
+                continue
+            if level != "Advisor":
+                continue
+            cells = cells_from(values)
+            rows.append({
+                "level": "advisor",
+                "code": raw.get("code"),
+                "name": raw.get("name") or "",
+                "subtitle": raw.get("detail") or "",
+                "has_children": False,
+                "child_count": 0,
+                "status": cells.get("status", "neutral"),
+                "path": f"{region_name} {branch_name}".strip(),
+                "cells": cells,
+            })
+        return {
+            "level": "flat",
+            "parent": None,
+            "columns": [dict(column) for column in hierarchy_drill.COLUMNS],
+            "groups": [dict(group) for group in hierarchy_drill.GROUPS],
+            "rows": rows,
+            "total": {"cells": total_cells},
+            "period": export.get("period"),
+            "comparison": export.get("comparison"),
+            "freshness": export.get("freshness", {}),
+            "reporting_context": export.get("reporting_context", {}),
+        }
+
+    async def hierarchy_tree(self, from_: str | None, to: str | None,
+                             user: SessionUser | None = None,
+                             as_of: str | None = None,
+                             attribution: str = "historical") -> dict[str, Any]:
+        """All hierarchy levels in one payload for the browser's Expand all.
+
+        Expanding the tree level by level used to issue one request per region
+        and branch (48 on the demo data), and every request rebuilt the full
+        190k-row aggregation. The cached full export already contains every
+        authorized member, so derive the level payloads from its rows and send
+        them in a single response.
+        """
+        export = await self.hierarchy_export(
+            from_, to, user, as_of, attribution)
+        keys = [column["key"] for column in export["columns"]]
+        identity = {"level", "code", "name", "detail"}
+        measure_keys = [key for key in keys if key not in identity]
+        status_keys = {label: key for key, label
+                       in hierarchy_drill.STATUS_LABELS.items()}
+
+        def cells_from(values: list[Any], code: Any, name: str) -> dict[str, Any]:
+            raw = dict(zip(keys, values))
+            cells = {key: raw.get(key) for key in measure_keys}
+            cells["status"] = status_keys.get(
+                str(cells.get("status")), "neutral")
+            cells["code"] = code
+            cells["name"] = name
+            return cells
+
+        def node_from(raw: dict[str, Any], values: list[Any], level: str,
+                      has_children: bool) -> dict[str, Any]:
+            code = raw.get("code")
+            name = raw.get("name") or ""
+            cells = cells_from(values, code, name)
+            return {
+                "id": None,
+                "code": code,
+                "name": name,
+                "subtitle": raw.get("detail") or "",
+                "level": level,
+                "has_children": has_children,
+                "child_count": 0,
+                "status": cells["status"],
+                "cells": cells,
+            }
+
+        export_rows = export.get("rows", [])
+        total_cells = cells_from(export_rows[0], "", "Total in scope") \
+            if export_rows else {}
+        period = export.get("period") or {}
+        prev_from, prev_to = reporting.comparable_period(
+            period["from"], period["to"])
+        base: dict[str, Any] = {
+            "columns": [dict(column) for column in hierarchy_drill.COLUMNS],
+            "groups": [dict(group) for group in hierarchy_drill.GROUPS],
+            "total": {"cells": total_cells},
+            "period": period,
+            "comparison": {"from": prev_from, "to": prev_to},
+            "freshness": export.get("freshness", {}),
+            "reporting_context": export.get("reporting_context", {}),
+        }
+
+        levels: dict[str, dict[str, Any]] = {}
+        region_payload: dict[str, Any] | None = None
+        branch_payload: dict[str, Any] | None = None
+        for values in export_rows[1:]:
+            raw = dict(zip(keys, values))
+            level = raw.get("level")
+            code = str(raw.get("code") or "")
+            name = raw.get("name") or ""
+            detail = raw.get("detail") or ""
+            if level == "Region":
+                region_payload = dict(base)
+                region_payload.update(level="branch", parent={
+                    "code": code, "name": name, "subtitle": detail}, rows=[])
+                levels[f"region:{code}"] = region_payload
+                branch_payload = None
+            elif level == "Branch":
+                if region_payload is not None:
+                    region_payload["rows"].append(
+                        node_from(raw, values, "branch", True))
+                branch_payload = dict(base)
+                branch_payload.update(level="advisor", parent={
+                    "code": code, "name": name, "subtitle": detail}, rows=[])
+                levels[f"branch:{code}"] = branch_payload
+            elif level == "Advisor" and branch_payload is not None:
+                branch_payload["rows"].append(
+                    node_from(raw, values, "advisor", False))
+
+        for payload in levels.values():
+            for node in payload["rows"]:
+                child = levels.get(f"{node['level']}:{node.get('code')}")
+                node["child_count"] = len(child["rows"]) if child else 0
+
+        return {
+            "level": "tree",
+            "levels": levels,
+            "period": period,
+            "freshness": export.get("freshness", {}),
+            "reporting_context": export.get("reporting_context", {}),
+        }
+
+    async def product_level(self, level: str, parent: str | None,
+                            from_: str | None, to: str | None,
+                            user: SessionUser | None = None,
+                            as_of: str | None = None,
+                            attribution: str = "historical") -> dict[str, Any]:
+        """One level of the product group -> subgroup -> product tree."""
+        if attribution not in ("historical", "current"):
+            raise ValueError("attribution must be 'historical' or 'current'")
+        audit: dict[str, Any] | None = None
+        if as_of is not None:
+            acols, arows = await self._repository.get_table("MIS_AUDIT_SNAPSHOT_LOAD")
+            audit = next((dict(zip(acols, row)) for row in arows
+                          if str(row[acols.index("snapshot_date")])[:10] == as_of), None)
+            if audit is None:
+                raise ValueError(f"Snapshot {as_of} is unavailable")
+            if (audit["status"] != "PASS"
+                    or str(audit["source_max_date"])[:10] != as_of):
+                raise ValueError(f"Snapshot {as_of} failed the reporting quality gate")
+            to = min(to or as_of[:7], as_of[:7])
+            if from_ is not None and from_ > to:
+                from_ = to
+
+        if from_ is None or to is None:
+            months = await reporting.available_months(self._repository)
+            if not months:
+                raise reporting.DataNotReady("MIS_FACT_SALES is empty — run: python seed.py")
+            from_ = from_ or months[0]
+            to = to or months[-1]
+        if from_ > to:
+            from_, to = to, from_
+
+        scope = user.code if user and not user.has_full_scope else "full"
+        snapshot_id = self._snapshot_id()
+        key = ("product", PRODUCT_CACHE_VERSION, snapshot_id, scope, level,
+               parent or "", from_, to, as_of, attribution)
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
+        disk_key = DerivedDiskCache.key(*key)
+        if self._disk is not None:
+            persisted = await self._disk.get(disk_key)
+            if persisted is not None:
+                self._cache[key] = persisted
+                return persisted
+        payload = await product_drill.build_level(
+            self._repo_for(user, as_of, attribution), level, parent, from_, to)
+        payload["freshness"] = self._freshness()
+        if as_of is not None and audit is not None:
+            data_through = str(audit["source_max_date"])[:10]
+            payload["reporting_context"] = {
+                "as_of": as_of, "data_through": data_through,
+                "load_id": audit["load_id"], "loaded_at": audit["loaded_at"],
+                "attribution": attribution,
+                "complete": audit["status"] == "PASS" and data_through == as_of,
+            }
+        self._cache[key] = payload
+        if self._disk is not None:
+            await self._disk.set(disk_key, payload)
+        return payload
+
+    async def product_matrix_level(self, level: str, parent: str | None,
+                                   from_: str | None, to: str | None,
+                                   user: SessionUser | None = None,
+                                   as_of: str | None = None,
+                                   attribution: str = "historical",
+                                   detail: str = "group") -> dict[str, Any]:
+        """Organization level with booked values by product group or subgroup."""
+        if attribution not in ("historical", "current"):
+            raise ValueError("attribution must be 'historical' or 'current'")
+        if detail not in ("group", "subgroup"):
+            raise ValueError("detail must be 'group' or 'subgroup'")
+        audit: dict[str, Any] | None = None
+        if as_of is not None:
+            acols, arows = await self._repository.get_table("MIS_AUDIT_SNAPSHOT_LOAD")
+            audit = next((dict(zip(acols, row)) for row in arows
+                          if str(row[acols.index("snapshot_date")])[:10] == as_of), None)
+            if audit is None:
+                raise ValueError(f"Snapshot {as_of} is unavailable")
+            if (audit["status"] != "PASS"
+                    or str(audit["source_max_date"])[:10] != as_of):
+                raise ValueError(f"Snapshot {as_of} failed the reporting quality gate")
+            to = min(to or as_of[:7], as_of[:7])
+            if from_ is not None and from_ > to:
+                from_ = to
+
+        if from_ is None or to is None:
+            months = await reporting.available_months(self._repository)
+            if not months:
+                raise reporting.DataNotReady("MIS_FACT_SALES is empty — run: python seed.py")
+            from_ = from_ or months[0]
+            to = to or months[-1]
+        if from_ > to:
+            from_, to = to, from_
+
+        scope = user.code if user and not user.has_full_scope else "full"
+        snapshot_id = self._snapshot_id()
+        key = ("product-matrix", PRODUCT_CACHE_VERSION, snapshot_id, scope,
+               level, parent or "", detail, from_, to, as_of, attribution)
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
+        disk_key = DerivedDiskCache.key(*key)
+        if self._disk is not None:
+            persisted = await self._disk.get(disk_key)
+            if persisted is not None:
+                self._cache[key] = persisted
+                return persisted
+        payload = await product_matrix.build_level(
+            self._repo_for(user, as_of, attribution), level, parent, from_, to,
+            detail=detail)
+        payload["freshness"] = self._freshness()
+        if as_of is not None and audit is not None:
+            data_through = str(audit["source_max_date"])[:10]
+            payload["reporting_context"] = {
+                "as_of": as_of, "data_through": data_through,
+                "load_id": audit["load_id"], "loaded_at": audit["loaded_at"],
+                "attribution": attribution,
+                "complete": audit["status"] == "PASS" and data_through == as_of,
+            }
+        self._cache[key] = payload
+        if self._disk is not None:
+            await self._disk.set(disk_key, payload)
+        return payload
+
     # -- metadata -----------------------------------------------------------
 
     async def available_months(self) -> list[str]:
@@ -169,10 +608,20 @@ class ReportService:
         return [{"id": rid, "title": spec["title"]} for rid, spec in reporting.REGISTRY.items()]
 
     def cache_info(self) -> dict[str, Any]:
-        return {
+        info: dict[str, Any] = {
             "report_cache_size": len(self._cache),
             "report_cache_ttl": self._cache.ttl,
+            "derived_disk_enabled": False,
         }
+        if self._disk is not None:
+            info.update(self._disk.info())
+        return info
 
-    def clear_cache(self) -> None:
+    async def clear_cache(self) -> None:
         self._cache.clear()
+        if self._disk is not None:
+            await self._disk.clear()
+
+    def close(self) -> None:
+        if self._disk is not None:
+            self._disk.close()

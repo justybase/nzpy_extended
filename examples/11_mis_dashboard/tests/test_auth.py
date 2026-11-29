@@ -25,6 +25,7 @@ DEMO_CREDENTIALS = {
     "mis.sql": ("Demo-MIS-SQL-2026!", "MIS_SQL_DEVELOPER"),
     "network.head": ("Demo-Network-2026!", "NETWORK_HEAD"),
     "regional.director": ("Demo-Region-2026!", "REGIONAL_DIRECTOR"),
+    "regional.west": ("Demo-West-2026!", "REGIONAL_DIRECTOR"),
     "branch.director": ("Demo-Branch-2026!", "BRANCH_DIRECTOR"),
     "customer.advisor": ("Demo-Advisor-2026!", "CUSTOMER_ADVISOR"),
     "hq.full": ("Demo-HQ-2026!", "HQ_FULL_ACCESS"),

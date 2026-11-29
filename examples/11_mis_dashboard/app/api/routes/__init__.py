@@ -2,8 +2,9 @@
 
 from fastapi import APIRouter
 
-from app.api.routes import (auth, cache, drill, exports, ledger, meta, pages,
-                             people, reports, session, status, temporal)
+from app.api.routes import (auth, cache, drill, exports, hierarchy_drill,
+                             ledger, meta, pages, people, product_drill,
+                             reports, session, status, temporal)
 
 api_router = APIRouter()
 api_router.include_router(auth.router)
@@ -18,3 +19,5 @@ api_router.include_router(session.router)
 api_router.include_router(cache.router)
 api_router.include_router(status.router)
 api_router.include_router(temporal.router)
+api_router.include_router(hierarchy_drill.router)
+api_router.include_router(product_drill.router)

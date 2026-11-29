@@ -8,8 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.api.deps import get_current_user, get_temporal_service
 from app.core.roles import SessionUser
-from app.schemas.temporal import (HierarchyResponse, LeagueResponse,
-                                  PerformanceResponse, QualityResponse)
+from app.schemas.temporal import (LeagueResponse, PerformanceResponse,
+                                  QualityResponse)
 from app.services.temporal_service import SnapshotNotFound, TemporalMISService
 
 router = APIRouter(prefix="/api", tags=["point-in-time MIS"],
@@ -32,19 +32,6 @@ async def performance(
         return await service.performance(as_of, attribution, dim, user)
     except (ValueError, SnapshotNotFound) as exc:
         raise _error(exc) from None
-
-@router.get("/hierarchy", response_model=HierarchyResponse)
-async def hierarchy(
-    as_of: str | None = Query(default=None),
-    attribution: str = Query(default="current"),
-    service: TemporalMISService = Depends(get_temporal_service),
-    user: SessionUser = Depends(get_current_user),
-) -> dict[str, Any]:
-    try:
-        return await service.hierarchy(as_of, attribution, user)
-    except (ValueError, SnapshotNotFound) as exc:
-        raise _error(exc) from None
-
 
 @router.get("/league", response_model=LeagueResponse)
 async def league(

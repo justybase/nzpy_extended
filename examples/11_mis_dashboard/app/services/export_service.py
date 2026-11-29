@@ -15,7 +15,16 @@ import tempfile
 from dataclasses import dataclass
 from typing import Any
 
-from xlspy import XlsbWriter, XlsxWriter
+from xlspy import (
+    Alignment,
+    Border,
+    Font,
+    PrintSettings,
+    Side,
+    Style,
+    XlsbWriter,
+    XlsxWriter,
+)
 
 from app.core.roles import SessionUser
 from app.services.report_service import ReportService
@@ -24,6 +33,44 @@ MEDIA_TYPES = {
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "xlsb": "application/vnd.ms-excel.sheet.binary.macroEnabled.12",
 }
+
+LAYOUTS = ("report", "simple")
+
+# Palette of the dense drill screen (static/style.css) reused in the workbook
+# so a printed/spreadsheet copy is recognisably the same report.
+_INK = "#1F2A33"
+_INK_SOFT = "#34424F"
+_MUTED = "#5D6B78"
+_GRID_LINE = "#E1E6EA"
+_RULE = "#B6C0CA"
+_RULE_STRONG = "#8E9DAA"
+_BAND_HEAD = "#DFE5EB"
+_BAND_COLUMN = "#EEF1F4"
+_BAND_SUBTITLE = "#F1F4F7"
+_BAND_TOTAL = "#E5EAF0"
+_BAND_REGION = "#EDF1F5"
+_BAND_BRANCH = "#F6F8FA"
+_NEGATIVE = "#B23B45"
+_STATUS_COLORS = {
+    "On plan": "#1C8760",
+    "Watch": "#96680F",
+    "Below plan": "#BD4550",
+    "—": _MUTED,
+}
+
+_THIN_GRID = Side(style="thin", color=_GRID_LINE)
+_THIN_RULE = Side(style="thin", color=_RULE)
+_THIN_STRONG = Side(style="thin", color=_RULE_STRONG)
+
+
+def _col_letter(index: int) -> str:
+    """Zero-based column index → Excel letters (0 → A, 26 → AA)."""
+    letters = ""
+    index += 1
+    while index:
+        index, remainder = divmod(index - 1, 26)
+        letters = chr(65 + remainder) + letters
+    return letters
 
 
 @dataclass
@@ -154,6 +201,362 @@ class ExportService:
         )
         filename = f"drill_{report_id}_{target}_{key}_{period['from']}_{period['to']}.{fmt}"
         return ExportResult(path=path, filename=filename, media_type=MEDIA_TYPES[fmt])
+
+    # -- hierarchy drill ----------------------------------------------------
+
+    async def export_hierarchy(self, fmt: str, from_: str | None, to: str | None,
+                               user: SessionUser | None = None,
+                               as_of: str | None = None,
+                               attribution: str = "historical", *,
+                               layout: str = "report") -> ExportResult:
+        """Full Region → Branch → Advisor table as XLSX/XLSB.
+
+        Two layouts are offered: ``report`` clones the dense BI view (stacked
+        header, level banding, frozen identity columns) while ``simple`` is a
+        plain filterable table with autosized columns.  Either workbook also
+        carries a second ``Flat`` sheet with the leaf rows only.  The screen is
+        lazy; the workbook is deliberately complete so a manager can hand over
+        or pivot the whole authorized hierarchy.
+        """
+        if fmt not in MEDIA_TYPES:
+            raise ValueError("fmt must be 'xlsx' or 'xlsb'")
+        if layout not in LAYOUTS:
+            raise ValueError("layout must be 'report' or 'simple'")
+        payload = await self._report_service.hierarchy_export(
+            from_, to, user, as_of, attribution)
+        period = payload["period"]
+        context = payload.get("reporting_context", {})
+        meta_lines: list[list[Any]] = [
+            ["Export", payload["title"]],
+            ["Layout", "Report (styled view)" if layout == "report"
+                       else "Simple (filter + autosize)"],
+            ["Rows", len(payload["rows"])],
+            ["Period from", period["from"]],
+            ["Period to", period["to"]],
+        ]
+        if context:
+            meta_lines += [
+                ["As of", context.get("as_of")],
+                ["Data through", context.get("data_through")],
+                ["Load ID", context.get("load_id")],
+                ["Attribution", context.get("attribution")],
+                ["Reconciled", context.get("complete")],
+            ]
+        meta_lines += [
+            ["Generated", dt.datetime.now().isoformat(timespec="seconds")],
+            ["Data source", "cached ordinary MIS_* tables (ETL-versioned)"],
+        ]
+        path = await self.write_hierarchy_workbook_async(
+            fmt, layout, payload, meta_lines)
+        filename = (f"hierarchy_{period['from']}_{period['to']}"
+                    f"_{layout}.{fmt}")
+        return ExportResult(path=path, filename=filename, media_type=MEDIA_TYPES[fmt])
+
+    # -- hierarchy workbooks ------------------------------------------------
+
+    async def write_hierarchy_workbook_async(
+        self, fmt: str, layout: str, payload: dict[str, Any],
+        meta_lines: list[list[Any]],
+    ) -> str:
+        return await asyncio.to_thread(
+            self.write_hierarchy_workbook, fmt, layout, payload, meta_lines
+        )
+
+    def write_hierarchy_workbook(self, fmt: str, layout: str,
+                                 payload: dict[str, Any],
+                                 meta_lines: list[list[Any]]) -> str:
+        fd, path = tempfile.mkstemp(suffix=f".{fmt}")
+        os.close(fd)
+        writer_cls = XlsbWriter if fmt == "xlsb" else XlsxWriter
+        try:
+            with writer_cls(path) as writer:
+                writer.add_sheet(self._safe_sheet_name("Hierarchy")[:31])
+                if layout == "simple":
+                    self._write_simple_hierarchy(
+                        writer, payload["columns"], payload["rows"])
+                else:
+                    self._write_report_hierarchy(
+                        writer, payload["columns"], payload["groups"],
+                        payload["rows"], payload["title"],
+                        self._hierarchy_subtitle(payload))
+                writer.add_sheet("Flat")
+                self._write_flat_hierarchy(
+                    writer, payload["columns"], payload["rows"])
+                writer.add_sheet("Report info", hidden=True)
+                writer.write_sheet(meta_lines)
+        except BaseException:
+            if os.path.exists(path):
+                os.unlink(path)
+            raise
+        return path
+
+    def _write_simple_hierarchy(self, writer: Any, columns: list[dict[str, str]],
+                                rows: list[list[Any]]) -> None:
+        """Plain, analytic table: one header row, filter, autosized columns."""
+        header = Style(
+            bold=True,
+            font_color="#FFFFFF",
+            fill=_INK_SOFT,
+            vertical="center",
+            border=Border(bottom=_THIN_STRONG),
+        )
+        writer.write_sheet(
+            self._rows_with_headers(columns, rows),
+            header_style=header,
+            auto_filter=True,
+            freeze_panes="A2",
+            autofit_rows=None,
+            autofit_padding=2,
+            row_heights={0: 20},
+        )
+
+    def _write_flat_hierarchy(self, writer: Any,
+                              columns: list[dict[str, str]],
+                              rows: list[list[Any]]) -> None:
+        """Leaf-only sheet matching the Excel-style Flat density.
+
+        The hierarchy sheet keeps the tree and the total; this second sheet is
+        the flat working table a user gets in the browser: Code, Name and the
+        measures, one row per advisor, no Level/Detail columns and no total.
+        """
+        hidden = {"level", "detail"}
+        indexes = [index for index, column in enumerate(columns)
+                   if column["key"] not in hidden]
+        flat_columns = [columns[index] for index in indexes]
+        flat_rows = [[row[index] for index in indexes] for row in rows
+                     if row and row[0] == "Advisor"]
+        header = Style(
+            bold=True,
+            font_color="#FFFFFF",
+            fill=_INK_SOFT,
+            vertical="center",
+            border=Border(bottom=_THIN_STRONG),
+        )
+        widths = {
+            "code": 10, "name": 28, "amount": 13, "plan": 13,
+            "attainment": 11, "mom": 9, "deals": 8, "avg_ticket": 12,
+            "share": 9, "commission": 13, "quality": 10, "rating": 9,
+            "status": 11,
+        }
+        styles: dict[str, Style] = {}
+        for index, column in enumerate(flat_columns):
+            if column["key"] != "status":
+                continue
+            styles[f"{_col_letter(index)}1"] = Style(
+                bold=True,
+                font_color="#FFFFFF",
+                fill=_INK_SOFT,
+                vertical="center",
+                alignment=Alignment(horizontal="center"),
+                border=Border(bottom=_THIN_STRONG),
+            )
+        writer.write_sheet(
+            self._rows_with_headers(flat_columns, flat_rows),
+            header_style=header,
+            styles=styles,
+            auto_filter=True,
+            freeze_panes="C2",
+            tab_color="#2F6F7E",
+            column_widths={
+                _col_letter(index): widths.get(column["key"], 12)
+                for index, column in enumerate(flat_columns)
+            },
+            row_heights={0: 20},
+            print_settings=PrintSettings(
+                orientation="landscape", fit_to_width=1, fit_to_height=0,
+                repeat_rows="1:1",
+            ),
+        )
+
+    def _write_report_hierarchy(self, writer: Any,
+                                columns: list[dict[str, str]],
+                                groups: list[dict[str, Any]],
+                                rows: list[list[Any]], title: str,
+                                subtitle: str) -> None:
+        """Workbook that mirrors the dense on-screen BI report."""
+        last_column = _col_letter(len(columns) - 1)
+        header: list[Any] = ["" for _ in columns]
+        merges = [f"A1:{last_column}1", f"A2:{last_column}2"]
+        for group in groups:
+            start, span = group["start"], group["span"]
+            header[start] = str(group["label"]).upper()
+            merges.append(
+                f"{_col_letter(start)}3:{_col_letter(start + span - 1)}3")
+
+        data = [
+            [title, *([""] * (len(columns) - 1))],
+            [subtitle, *([""] * (len(columns) - 1))],
+            header,
+            [column["label"] for column in columns],
+            *rows,
+        ]
+        styles = self._hierarchy_styles(columns, rows)
+        writer.write_sheet(
+            data,
+            header_rows=4,
+            header_style=Style(bold=True, font=Font(size=9.5), vertical="center"),
+            styles=styles,
+            merges=merges,
+            freeze_panes="E5",
+            auto_filter=True,
+            show_grid_lines=False,
+            zoom=90,
+            tab_color="#2F6F7E",
+            column_widths={
+                "A": 10, "B": 9, "C": 28, "D": 15,
+                "E": 13, "F": 13, "G": 13, "H": 9,
+                "I": 8, "J": 13, "K": 9, "L": 13,
+                "M": 10, "N": 9, "O": 11,
+            },
+            autofit_rows=0,
+            row_heights={0: 25, 1: 17, 2: 18, 3: 17},
+            print_settings=PrintSettings(
+                orientation="landscape", fit_to_width=1, fit_to_height=0,
+                repeat_rows="1:4",
+            ),
+        )
+
+    @classmethod
+    def _hierarchy_styles(cls, columns: list[dict[str, str]],
+                          rows: list[list[Any]]) -> dict[str, Style]:
+        """Every style/merge cell range of the report sheet, in overlay order.
+
+        Later ranges win for the attributes they set, so the sequence runs from
+        broad (fonts, number formats, banding) to narrow (status colour and
+        negative values).
+        """
+        last_column = _col_letter(len(columns) - 1)
+        last_row = len(rows) + 4
+        styles: dict[str, Style] = {
+            f"A1:{last_column}1": Style(
+                font=Font(size=13, bold=True), font_color=_INK,
+                fill="#FFFFFF", vertical="center",
+                border=Border(bottom=_THIN_GRID),
+            ),
+            f"A2:{last_column}2": Style(
+                font=Font(size=9), font_color=_MUTED,
+                fill=_BAND_SUBTITLE, vertical="center",
+                border=Border(bottom=_THIN_RULE),
+            ),
+            f"A3:{last_column}3": Style(
+                font=Font(size=9, bold=True), font_color=_INK_SOFT,
+                fill=_BAND_HEAD, horizontal="center", vertical="center",
+                border=Border(bottom=_THIN_STRONG, left=_THIN_RULE),
+            ),
+            f"A4:{last_column}4": Style(
+                font=Font(size=9, bold=True), font_color=_INK_SOFT,
+                fill=_BAND_COLUMN, vertical="center",
+                border=Border(bottom=_THIN_STRONG),
+            ),
+            f"A5:{last_column}{last_row}": Style(
+                font=Font(size=10), vertical="center",
+                border=Border(bottom=_THIN_GRID),
+            ),
+        }
+
+        number_formats = {
+            "eur": "#,##0",
+            "int": "#,##0",
+            "pct": '0.0"%"',
+            "dec": "0.0",
+        }
+        for index, column in enumerate(columns):
+            letter = _col_letter(index)
+            fmt = column["fmt"]
+            if fmt in number_formats:
+                styles[f"{letter}5:{letter}{last_row}"] = Style(
+                    number_format=number_formats[fmt], horizontal="right")
+            elif fmt == "status":
+                styles[f"{letter}4:{letter}4"] = Style(horizontal="center")
+                styles[f"{letter}5:{letter}{last_row}"] = Style(
+                    horizontal="center")
+            # Other headers stay left-aligned: the filter drop-down sits at
+            # the right edge, so a right-aligned label loses its last letters.
+
+        # Continue the group rules through the column-label row.
+        for index in (4, 8, 12):
+            letter = _col_letter(index)
+            styles[f"{letter}4:{letter}4"] = Style(
+                border=Border(left=_THIN_RULE, bottom=_THIN_STRONG))
+
+        styles[f"B5:B{last_row}"] = Style(
+            font=Font(name="Consolas", size=9), font_color="#4D5B68")
+        styles[f"D5:D{last_row}"] = Style(
+            font_color="#7A8894", font=Font(size=9))
+
+        band_styles = {
+            "Total": Style(
+                fill=_BAND_TOTAL, bold=True,
+                border=Border(top=Side(style="medium", color=_RULE_STRONG),
+                              bottom=_THIN_STRONG),
+            ),
+            "Region": Style(fill=_BAND_REGION, bold=True),
+            "Branch": Style(fill=_BAND_BRANCH, bold=True),
+            "Advisor": Style(fill="#FFFFFF"),
+        }
+        runs = cls._row_runs(rows)
+        for start, end, label in runs:
+            style = band_styles.get(label)
+            if style is not None:
+                styles[f"A{start}:{last_column}{end}"] = style
+
+        # Vertical rules between the Sales / Activity / Assessment bands.  A
+        # border Style replaces the whole side set, so each run repeats the
+        # bottom rule instead of erasing it in the three separator columns.
+        for start, end, label in runs:
+            if label == "Total":
+                border = Border(left=_THIN_RULE,
+                                top=Side(style="medium", color=_RULE_STRONG),
+                                bottom=_THIN_STRONG)
+            else:
+                border = Border(left=_THIN_RULE, bottom=_THIN_GRID)
+            for index in (4, 8, 12):
+                letter = _col_letter(index)
+                styles[f"{letter}{start}:{letter}{end}"] = Style(border=border)
+
+        status_index = len(columns) - 1
+        status_column = _col_letter(status_index)
+        numeric_columns = [
+            index for index, column in enumerate(columns)
+            if column["fmt"] in number_formats
+        ]
+        for offset, row in enumerate(rows):
+            excel_row = offset + 5
+            color = _STATUS_COLORS.get(str(row[status_index]))
+            if color is not None:
+                styles[f"{status_column}{excel_row}:{status_column}{excel_row}"] = \
+                    Style(font_color=color, bold=True)
+            for index in numeric_columns:
+                value = row[index]
+                if isinstance(value, (int, float)) and not isinstance(value, bool) \
+                        and value < 0:
+                    letter = _col_letter(index)
+                    styles[f"{letter}{excel_row}:{letter}{excel_row}"] = Style(
+                        font_color=_NEGATIVE)
+        return styles
+
+    @staticmethod
+    def _row_runs(rows: list[list[Any]]) -> list[tuple[int, int, str]]:
+        """Excel rows sharing a level label, so banding costs one range per run."""
+        runs: list[tuple[int, int, str]] = []
+        start = 0
+        for index in range(1, len(rows) + 1):
+            if index == len(rows) or rows[index][0] != rows[start][0]:
+                runs.append((start + 5, index + 4, str(rows[start][0])))
+                start = index
+        return runs
+
+    @staticmethod
+    def _hierarchy_subtitle(payload: dict[str, Any]) -> str:
+        period = payload["period"]
+        context = payload.get("reporting_context", {})
+        parts = [f"Period {period['from']} – {period['to']}"]
+        if context.get("as_of"):
+            parts.append(f"as of {context['as_of']}")
+        if context.get("attribution"):
+            parts.append(str(context["attribution"]))
+        parts.append(f"{len(payload['rows'])} rows")
+        return "   ·   ".join(parts)
 
     # -- low-level ----------------------------------------------------------
 

@@ -40,6 +40,10 @@ _ACCOUNTS = (
         "5c7a43ede3b124a03f99dd69fc9262ffb6393960fbd454540c4bfd92946f943d",
     ),
     LDAPAccount(
+        "regional.west", "REG_DIR_RWES", "6d69732d64656d6f2d73616c742d3038",
+        "3c8b00dc4c5cbe5f8daa7afff60329db4d4a062da33bbd7b7dad81b7104156d7",
+    ),
+    LDAPAccount(
         "branch.director", "BR_DIR_BEL01", "6d69732d64656d6f2d73616c742d3034",
         "a3039140bfff3a701f59ea2c48c11192f8601f611fec62aaa164fa8dac1efafe",
     ),

@@ -57,6 +57,8 @@ example still assumes one process/host; it is not a distributed cache.
 | Eager table cache | Dimensions and regular facts listed in `Settings.table_names`, excluding the lazy snapshot mart | RAM restore from SQLite, or full table read after a new ETL version/manual refresh | Complete generation swap in RAM and SQLite |
 | Lazy snapshot cache | Requested equality slices of `MIS_FACT_PERFORMANCE_SNAPSHOT`, normally by `snapshot_date` | RAM, then persisted SQLite slice, then one filtered Netezza query | Cleared with the active SQLite generation |
 | Report payload cache | Computed report and drill responses | No Netezza query when the payload is cached | Two-minute TTL by default and dataset refresh |
+| Hierarchy-drill cache | One-level hierarchy slices (members + measures) | No Netezza query; RAM hit, then diskcache hit, then aggregation from tables | Active generation snapshot id and successful dataset refresh |
+| Product-drill cache | Product group/subgroup/product slices and organization × product matrix slices | No Netezza query; RAM hit, then diskcache hit, then aggregation from tables | Active generation snapshot id and successful dataset refresh |
 | People/temporal caches | Advisor panels, cumulative views and temporal calculations | Computed from the table cache | Cleared after a successful dataset swap; short TTL where configured |
 | Ledger join cache | Joined sales-detail rows used for filtering, sorting and paging | Built from cached sales and dimensions | Cleared after a successful dataset swap |
 
@@ -286,6 +288,7 @@ Important status fields are:
 | `hits`, `misses` | Process-local table/slice cache counters |
 | `tables` | Row count and load timestamp for each cached table |
 | `report_cache_size`, `report_cache_ttl` | Derived report cache state |
+| `derived_disk_enabled`, `derived_disk_entries`, `derived_disk_size_bytes`, `derived_disk_path` | Diskcache state for drill slices |
 | `persistent_snapshot_present` | Whether the active SQLite snapshot exists |
 | `persistent_snapshot_version`, `persistent_snapshot_load_id` | Generation represented on disk |
 | `restored_from_disk` | Whether the current process started from SQLite data |
@@ -308,6 +311,8 @@ traced back to the table generation from which it was built.
 | `NZ_CACHE_DATASET_NAME` | `MIS_DASHBOARD` | Logical dataset name selected from the control table |
 | `NZ_CACHE_CONTROL_TABLE` | `MIS_CONTROL_DATASET_LOAD` | Ordinary control-table name |
 | `NZ_CACHE_SQLITE_PATH` | `var/cache/mis_dashboard.sqlite3` | Durable local snapshot; empty disables persistence |
+| `NZ_CACHE_DERIVED_DISK_PATH` | `var/cache/mis_derived` | Diskcache for drill slices; empty disables the disk layer |
+| `NZ_CACHE_DERIVED_DISK_SIZE_MB` | `256` | Size limit of the derived disk cache |
 
 The control-table identifier is validated before being interpolated into the
 SQL statement. Dataset name and status are query parameters. In production,

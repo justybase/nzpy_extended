@@ -75,7 +75,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         app.state.repository = repository
         app.state.report_service = ReportService(
-            repository, ttl=settings.cache_ttl_reports)
+            repository, ttl=settings.cache_ttl_reports,
+            derived_disk_path=settings.derived_disk_cache_dir,
+            derived_disk_size_mb=settings.derived_disk_size_mb)
         app.state.export_service = ExportService(app.state.report_service)
         app.state.ledger_service = LedgerService(repository)
         app.state.people_service = PeopleService(
@@ -120,6 +122,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     await refresh_task
                 except asyncio.CancelledError:
                     pass
+            app.state.report_service.close()
             await pool.close_all()
 
     app = FastAPI(
@@ -138,6 +141,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             {"name": "session", "description": "Effective persona session APIs."},
             {"name": "cache", "description": "Authorized cache lifecycle operations."},
             {"name": "status", "description": "Authenticated service status."},
+            {"name": "organization drill", "description": "One-level hierarchy slices with disk-cached measures."},
+            {"name": "product drill", "description": "Product group/subgroup/product slices and the organization × product matrix."},
         ],
     )
     app.include_router(api_router)

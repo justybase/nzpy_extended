@@ -161,6 +161,7 @@ def test_seed_contains_named_authentication_personas(
         "MIS_SQL_DEV01": "MIS_SQL_DEVELOPER",
         "NET_HEAD01": "NETWORK_HEAD",
         "REG_DIR_RNOR": "REGIONAL_DIRECTOR",
+        "REG_DIR_RWES": "REGIONAL_DIRECTOR",
         "BR_DIR_BEL01": "BRANCH_DIRECTOR",
         "ADV_DEMO_P0001": "CUSTOMER_ADVISOR",
         "HQ_FULL01": "HQ_FULL_ACCESS",

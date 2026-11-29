@@ -89,6 +89,9 @@ control-table poller.
 | `app/api/deps.py` | Resolve services and authenticated user from `Request` | Mutable global user state |
 | `app/services/reporting.py` | Pure report definitions, aggregation and chart/table payloads | HTTP concerns, direct Netezza connections |
 | `app/services/report_service.py` | Report orchestration, user-aware cache keys, freshness metadata | Table-specific SQL or role policy definitions |
+| `app/services/hierarchy_drill.py` | Region → branch → advisor slices and export rows | HTTP concerns or frontend state |
+| `app/services/product_drill.py` | Product group → subgroup → product slices | Organization aggregation |
+| `app/services/product_matrix.py` | Organization rows × product-group or subgroup booked values, including the three-row header contract | Frontend pivot logic |
 | `app/services/temporal_service.py` | Snapshot quality gates, DTD/MTD/PMTD/MoM/YTD/YoY and point-in-time logic | Authentication and cookie handling |
 | `app/services/ledger_service.py` | Large sales-detail join, filtering, sorting, paging and export rows | Unbounded HTTP response construction |
 | `app/services/people_service.py` | Advisor/branch views and cumulative personal results | Global process user state |

@@ -107,6 +107,10 @@ references are kept separate:
   environment decisions and required evidence;
 - [`docs/async-boundaries.md`](docs/async-boundaries.md) — async/sync boundary
   warning and implementation checklist;
+- [`docs/hierarchy-drill.md`](docs/hierarchy-drill.md) — the drill report,
+  its one-level API and the diskcache layer;
+- [`docs/progress-gallery.md`](docs/progress-gallery.md) — the twelve progress
+  treatments, their accessibility rules and the extension recipe;
 - [`docs/operations.md`](docs/operations.md) — startup, failure and recovery
   runbook.
 
@@ -124,13 +128,17 @@ single-process assumptions are explicitly marked in the linked documentation.
 | Marketing | Campaign effectiveness (reach, response, conversion, ROI) |
 | Sales force | Advisor performance panels (person picker + vertical profile, scores, ratings) |
 | Daily MIS | **Point-in-time performance** with DTD, MTD, PMTD, MoM, YTD and YoY |
-| Organization | SCD2 hierarchy browser and historical/current attribution switch |
+| Organization | **Hierarchy drill** — a persistent Region → Branch → Advisor tree beside a stacked-header measure grid, with lazy one-level loading, Compact/Comfortable/Excel-style Flat densities, browser-side custom columns, optional default expansion for region heads and a disk-backed derived cache |
+| Organization | **Product drill** — lazy Group → Subgroup → Product tree with booked value, deals, average ticket, commission, share and MoM |
+| Organization | **Product × hierarchy** — the organization tree with one booked-value column per product group, for cross-tab product-mix analysis |
+| Organization | **Nested product matrix** — the same organization tree with a three-level header (measure → group → subgroup), one booked-value column per product subgroup, and frozen Code/Name columns |
 | Motivation | Guardrailed **Champions League** for advisors and branches |
 | Governance | Data freshness, reconciliation, continuity, uniqueness and integrity checks |
 | Personal | **My branch** (branch manager) and **My results** (advisor) — cumulative sales within the month vs plan and vs previous month |
 | Personal | **Daily brief** — your results + top network KPIs on one print-ready A4 page |
 | Access | **JWT login + fake LDAP** — role-based scope enforced on the backend, with a tester-only persona switcher |
 | Detail | **Sales ledger** — the full sales list with server-side pagination, free-text search, filters and sorting |
+| Examples | **Progress gallery** — twelve treatments for plan attainment: battery, bars, segments, dots, signal, ring, gauge, bullet, heat, threshold band, status chip and thermometer |
 | Overview | KPI cards, plan attainment, decision insights and charts across the whole network |
 
 Each report page offers:
@@ -228,6 +236,133 @@ cumulative chart and the day-by-day table, with a generated/footer strip.
 The **Print / PDF** button uses `@media print` CSS (A4 portrait, sidebar and
 controls hidden) — exactly what prints is what you see.
 
+### Hierarchy drill — the classic drill, kept warm on disk
+
+`Hierarchy drill` (menu → Organization) presents Region → Branch → Advisor
+inline in one compact table: the hierarchy columns stay pinned on the left, the
+measure columns are grouped under a two-level stacked header, and rows
+expand/collapse in place — the familiar BI drill path without the heavy client.
+One click fetches exactly one level: child rows appear directly below their
+parent, while sorting, search and expand/collapse stay local. The table carries
+booked value, plan, attainment, MoM, activity and quality at every grain, with a
+total row in the grouped densities and in their CSV export. A `Compact` / `Comfortable` / `Flat` switch changes
+presentation without leaving the report, and the choice is remembered: `Flat`
+is an Excel-style sheet with row numbers, column letters and a virtualised body
+so only the visible window of a long hierarchy is in the DOM. Flat ignores the
+tree: it shows every leaf (advisor) with no region, branch or total rows, loaded
+in one bulk request.
+
+Cells, whole rows and whole columns can be selected; `Ctrl+C` copies the block
+with its column headers, and the context menu offers copy, expand/collapse,
+find, clear selection and **Export to Excel** (the styled XLSB download). Header
+tooltips explain each business measure, and a quiet legend below the grid spells
+out the status bands and the Progress gauge.
+
+An **+ Column** builder adds browser-side formulas over the numeric columns
+(`[Booked] / [Plan] * 100`, subtraction, brackets, parentheses). Typing `[`
+opens a column picker, and Number / Percent / EUR / Integer / Thousands (÷1000)
+formats cover the common ad-hoc views. These columns never reach the backend
+and are not part of the XLSB exports; they are saved with the UI state and are
+included in the client-side CSV. Two **XLSB** downloads render the complete authorized
+hierarchy (including collapsed nodes) server-side with `xlspy`: the styled
+report clones the screen (stacked header, level banding, frozen identity
+columns, coloured status), while the simple layout is one filterable table with
+autosized columns. Both workbooks add a second **Flat** sheet with advisor rows
+only, plus a hidden “Report info” sheet with the load context.
+
+For region-scoped heads, the initial hierarchy can open automatically. The
+backend returns an optional `default_expansion` policy (`region` + code), and
+the browser fetches that first level before painting, so the page never flashes
+a collapsed tree. The demo login `regional.west` / `Demo-West-2026!` opens
+**West Region** with its branches; `regional.director` does the same for North.
+An **Auto-expand** checkbox appears only when the policy is enabled and is
+remembered in `localStorage`; clearing it keeps the next visit collapsed.
+Other roles see no control. The policy and extension points are documented in
+[`docs/hierarchy-drill.md`](docs/hierarchy-drill.md).
+
+Each slice is cached in RAM and persisted with `diskcache`, keyed by the active
+data generation and the effective user scope. A restart therefore needs no
+Netezza query and no recomputation to serve the first drill click. The full
+contract is in [`docs/hierarchy-drill.md`](docs/hierarchy-drill.md).
+
+### Product drill and product matrices
+
+Three complementary pages live next to the organization drill:
+
+- **Product drill** walks Group → Subgroup → Product with the same lazy
+  one-level API and dense table language. It shows Booked, Deals, Avg ticket,
+  Commission, Share and MoM, supports local search/sort and Expand all/Collapse
+  all, and exports the visible rows to CSV.
+- **Product × hierarchy** keeps the Region → Branch → Advisor tree but replaces
+  the standard measure band with one booked-value column per product group plus
+  an **All products** total. Every cell is scoped to the signed-in
+  organization; sorting any product column reorders siblings locally.
+- **Nested product matrix** uses the same scoped organization tree and splits
+  every product group into its subgroups. Its three-row header reads
+  **measure → product group → product subgroup**; Code and Name span the header
+  and stay frozen while the product band scrolls. The header is delivered as a
+  `header_rows` grid (`colspan`/`rowspan`/`sort`/`sticky` cells), so the
+  frontend renderer is not tied to a fixed column count.
+
+All three pages use the same disk-backed derived-cache pattern as the hierarchy
+drill and inherit role scoping from the masked repository. The contract is in
+[`docs/product-drill.md`](docs/product-drill.md).
+
+Each product page also offers `Compact`, `Comfortable` and `Flat` density.
+Flat expands the tree once, lists only leaf rows (products or advisors) in an
+Excel-style sheet with row numbers and column letters, and disables
+Expand/Collapse. Product tables support spreadsheet cell selection: drag a
+range, Shift-click, use arrow keys, Ctrl+A/Ctrl+C with headers, Escape, or the
+right-click Copy/Select all/Clear menu. CSV follows the active density: grouped
+rows plus total in Compact/Comfortable, visible leaves only in Flat.
+
+Every row is backend-owned. The frontend never sums children into a parent, so
+a group row can use another table/database and does not need to reconcile with
+its descendants. `_level_metrics` in `app/services/product_drill.py` is the
+level-aware extension point; matrix levels are independent responses too.
+
+### Progress gallery — twelve ways to show the same signal
+
+`Progress gallery` (menu → Examples) is a compact visual reference for plan
+attainment. The **Live preview** table loads the same scoped Region-level
+attainment as the hierarchy drill for the selected period, and the **Method**
+selector switches only the presentation: battery, solid bar, segmented bar, dot
+matrix, signal bars, ring, gauge, bullet with a 100% target tick, heat tile,
+threshold band, status chip or thermometer. The choice is kept in
+`localStorage` under `mis.progressMethod.v1`.
+
+Every treatment follows the hierarchy-drill thresholds (`Below plan` < 95%,
+`Watch` 95–99.9%, `On plan` ≥ 100%) and keeps the numeric percentage visible,
+so colour and shape are never the only signal. The gallery cards use
+illustrative values (82.6%, 97.4%, 104.8%) to show all three bands at once; the
+preview table uses live data. The graphics are plain CSS and inline SVG, so the
+page needs no chart library, API change or export change.
+
+The method registry is `PROGRESS_METHODS` in `static/app.js`; each entry owns
+one small DOM renderer. Adding a treatment is a registry entry plus a CSS
+block — both the live preview and the gallery pick it up automatically. The
+contract and accessibility notes are in
+[`docs/progress-gallery.md`](docs/progress-gallery.md).
+
+### Number formatting (Polish / English)
+
+Tables, KPI cards, custom columns and chart labels use `Intl.NumberFormat`.
+The project default is **Polish**: non-breaking-space thousands and comma
+decimals (`1 234 567,89`). Change `NUMBER_LOCALE_DEFAULT` at the top of
+`static/app.js` to another locale if a deployment needs a different default.
+
+The topbar **Format** selector offers:
+
+- **Polski** — `1 234 567,89`, `95,2%`;
+- **English** — `1,234,567.89`, `95.2%`;
+- **Auto (browser)** — `pl*` browser languages map to `pl-PL`, `en*` to
+  `en-IE`, anything else falls back to `NUMBER_LOCALE_DEFAULT`.
+
+The choice is stored in `localStorage` under `mis.numberLocale.v1` and applies
+to the next rendered page immediately. CSV and XLSB keep locale-neutral raw
+numbers so Excel can apply its own regional settings; the display format is a
+browser concern.
+
 ### Authentication and role-based access
 
 The dashboard uses JWT authentication backed by a deterministic, in-process
@@ -290,6 +425,11 @@ temporary SQLite file before the complete generation is activated. Lazy slices
 and all derived report/people/ledger/temporal caches are then cleared. The
 existing **Reload data** button uses the same path.
 
+Derived hierarchy-drill slices get a second durable layer (`diskcache` under
+`var/cache/mis_derived`), keyed by the active generation and effective persona,
+so a warm process serves the first drill click from local files. The refresh
+path clears it together with the other derived caches.
+
 If the control table or a refresh is unavailable, the last complete dataset
 continues to serve and the API/sidebar mark it as `stale`. After 24 hours
 without any successful freshness confirmation, the same warning is also
@@ -309,6 +449,8 @@ Tunables (environment variables):
 | `NZ_CACHE_DATASET_NAME` | `MIS_DASHBOARD` | logical ETL dataset name |
 | `NZ_CACHE_CONTROL_TABLE` | `MIS_CONTROL_DATASET_LOAD` | ordinary control table name |
 | `NZ_CACHE_SQLITE_PATH` | `var/cache/mis_dashboard.sqlite3` | durable local snapshot; empty disables it |
+| `NZ_CACHE_DERIVED_DISK_PATH` | `var/cache/mis_derived` | diskcache directory for hierarchy-drill slices; empty disables it |
+| `NZ_CACHE_DERIVED_DISK_SIZE_MB` | `256` | size limit of the derived disk cache |
 
 ## Setup
 
@@ -357,9 +499,9 @@ pip install playwright && python -m playwright install chromium
 python tools/visual_check.py           # needs the server running
 ```
 
-It checks the login flow, overview, point-in-time performance, SCD2 hierarchy,
-Champions League, data-quality gate, daily brief (including print emulation),
-responsive layouts and the tester role switcher.
+It checks the login flow, overview, point-in-time performance, Champions
+League, data-quality gate, daily brief (including print emulation), responsive
+layouts and the tester role switcher.
 
 ## Data model (JUST_DATA)
 
@@ -411,7 +553,11 @@ produces identical numbers.
 | `GET /api/meta` | available months, exact snapshot dates + cache status |
 | `GET /api/report/{id}?from=YYYY-MM&to=YYYY-MM&dim=branch&as_of=YYYY-MM-DD&attribution=historical` | existing report with exact cut-off and attribution |
 | `GET /api/performance?as_of=&attribution=&dim=region\|branch\|advisor` | daily MIS cockpit and all standard comparisons |
-| `GET /api/hierarchy?as_of=&attribution=` | hierarchy tree and SCD2 changes |
+| `GET /api/hierarchy-drill?level=region\|branch\|advisor&parent=&from=&to=&as_of=&attribution=` | one hierarchy level with scoped measures, groups and total |
+| `GET /api/hierarchy-drill/flat?from=&to=&as_of=&attribution=` | all leaf rows for the Excel-style Flat density in one response; no region/branch group rows |
+| `GET /api/product-drill?level=group\|subgroup\|product&parent=&from=&to=&as_of=&attribution=` | one product-hierarchy level with booked value, deals, average ticket, commission, share and MoM |
+| `GET /api/product-drill/matrix?level=region\|branch\|advisor&parent=&detail=group\|subgroup&from=&to=&as_of=&attribution=` | organization level with booked value per product group, or per subgroup with a three-row `header_rows` grid, plus an all-products total |
+| `GET /api/hierarchy-drill/export/{xlsx\|xlsb}?from=&to=&as_of=&attribution=&layout=report\|simple` | complete authorized hierarchy workbook (xlspy) in the styled `report` or plain `simple` layout; visible `Hierarchy` and `Flat` sheets plus hidden Report info |
 | `GET /api/league?as_of=&attribution=&level=advisor\|branch` | role-scoped league and its scoring rules |
 | `GET /api/quality?as_of=` | reporting gate and individual quality checks |
 | `GET /api/drill/{id}/{branches\|advisors\|sales}?key=CODE&from=&to=&as_of=&attribution=` | row-level drill-down |

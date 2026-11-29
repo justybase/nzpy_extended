@@ -9,6 +9,8 @@ driver tests and examples/10_query_app). Caching behaviour:
     NZ_CACHE_CONTROL_POLL_SECONDS    polling interval for the ETL control table (s)
     NZ_CACHE_MAX_UNCONFIRMED_SECONDS warning threshold when freshness cannot be confirmed (s)
     NZ_CACHE_SQLITE_PATH             durable local snapshot path; empty disables it
+    NZ_CACHE_DERIVED_DISK_PATH       diskcache directory for derived drill payloads
+    NZ_CACHE_DERIVED_DISK_SIZE_MB    size limit of that directory (default 256 MB)
 """
 
 from __future__ import annotations
@@ -39,6 +41,11 @@ class Settings:
     cache_sqlite_path: Path | None = field(
         default_factory=lambda: Path("var/cache/mis_dashboard.sqlite3")
     )
+    # Derived payloads (hierarchy drill slices) survive restarts in diskcache.
+    derived_disk_cache_dir: Path | None = field(
+        default_factory=lambda: Path("var/cache/mis_derived")
+    )
+    derived_disk_size_mb: int = 256
 
     # app
     static_dir: Path = field(default_factory=lambda: Path(__file__).resolve().parents[2] / "static")
@@ -97,6 +104,14 @@ class Settings:
                     "NZ_CACHE_SQLITE_PATH", "var/cache/mis_dashboard.sqlite3"))
                 else None
             ),
+            derived_disk_cache_dir=(
+                Path(disk_path)
+                if (disk_path := os.environ.get(
+                    "NZ_CACHE_DERIVED_DISK_PATH", "var/cache/mis_derived"))
+                else None
+            ),
+            derived_disk_size_mb=int(os.environ.get(
+                "NZ_CACHE_DERIVED_DISK_SIZE_MB", "256")),
             host=os.environ.get("NZ_DASH_HOST", "0.0.0.0"),
             port=int(os.environ.get("NZ_DASH_PORT", "8481")),
             jwt_secret=os.environ.get("MIS_JWT_SECRET", "mis-dashboard-demo-secret-change-me"),

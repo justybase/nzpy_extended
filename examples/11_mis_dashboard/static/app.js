@@ -26,13 +26,18 @@ const MENU = [
   { id: "advisors", label: "Advisor performance", type: "advisors", icon: "usercheck" },
   { id: "champions", label: "Champions League", type: "league", icon: "trophy" },
   { sep: "Organization" },
-  { id: "org_history", label: "Organization history", type: "hierarchy", icon: "sitemap" },
+  { id: "hierarchy_drill", label: "Hierarchy drill", type: "drilltree", icon: "treegrid" },
+  { id: "product_drill", label: "Product drill", type: "productdrill", icon: "box" },
+  { id: "product_matrix", label: "Product × hierarchy", type: "productmatrix", icon: "matrix" },
+  { id: "product_nested", label: "Nested product matrix", type: "productnested", icon: "columns" },
   { sep: "My views" },
   { id: "my_branch", label: "My branch", type: "personal", scope: "branch", icon: "home" },
   { id: "my_results", label: "My results", type: "personal", scope: "advisor", icon: "barchart" },
   { id: "daily_brief", label: "Daily brief", type: "brief", icon: "file" },
   { sep: "Detail" },
   { id: "ledger", label: "Sales ledger", type: "ledger", icon: "list" },
+  { sep: "Examples" },
+  { id: "progress_gallery", label: "Progress gallery", type: "progressgallery", icon: "barchart" },
   { sep: "Governance" },
   { id: "data_quality", label: "Data quality", type: "quality", icon: "shieldcheck" },
 ];
@@ -56,7 +61,10 @@ const ICONS = {
   megaphone: '<path d="M3 11v2a2 2 0 0 0 2 2h1l4 4V5L6 9H5a2 2 0 0 0-2 2Z"/><path d="M14 8a5 5 0 0 1 0 8M17 5a9 9 0 0 1 0 14"/>',
   usercheck: '<circle cx="9" cy="8" r="3.4"/><path d="M3 20a6 6 0 0 1 11-3.3"/><path d="M16 17l2 2 4-4"/>',
   trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0Z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4"/><path d="M12 13v3M9 20h6M10 20c0-2 .5-3 2-4 1.5 1 2 2 2 4"/>',
-  sitemap: '<rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-2h12v2"/>',
+  treegrid: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10M13 14h4M13 17h4"/>',
+  box: '<path d="M21 8l-9-5-9 5 9 5 9-5Z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
+  matrix: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>',
+  columns: '<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M3 9h18M9 9v11M15 9v11M9 4v5M15 4v5"/>',
   home: '<path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/><path d="M10 20v-5h4v5"/>',
   barchart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   file: '<path d="M6 3h8l4 4v14H6Z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
@@ -102,6 +110,7 @@ let currentUser = null; // authenticated/effective session user
 let inflightRequests = 0; // drives the thin top progress bar
 const THEME_KEY = "mis.theme";
 const UI_STATE_KEY = "mis.ui.state.v1";
+const DRILL_AUTO_EXPAND_KEY = "mis.drillAutoExpand.v1";
 const USER_ROLES = [
   "MIS_SQL_DEVELOPER", "NETWORK_HEAD", "HQ_FULL_ACCESS", "APP_TESTER",
   "REGIONAL_DIRECTOR", "AREA_MANAGER", "BRANCH_DIRECTOR", "BRANCH_MANAGER",
@@ -125,6 +134,13 @@ const ledgerState = {
 // person / personal-view state
 const personState = { code: null, month: null };
 const briefState = { scope: "advisor", code: null, month: null };
+// Lazy hierarchy drill: one level is fetched per click and kept in memory.
+const drillTreeState = {
+  query: "", expanded: new Set(), children: new Map(),
+  loading: new Set(), sort: { key: "amount", dir: -1 },
+  density: "compact", customColumns: [], loadingAll: false, flatPayload: null,
+  expanding: false, expandRun: 0, expandController: null,
+};
 
 const $ = (id) => document.getElementById(id);
 
@@ -165,6 +181,10 @@ function persistUiState() {
         q: ledgerState.q, group: ledgerState.group, channel: ledgerState.channel,
         status: ledgerState.status, sort: ledgerState.sort, dir: ledgerState.dir,
         page: ledgerState.page, pageSize: ledgerState.pageSize,
+      },
+      drill: {
+        density: drillTreeState.density,
+        customColumns: drillTreeState.customColumns,
       },
     }));
   } catch { /* private mode */ }
@@ -230,20 +250,95 @@ $("menu-toggle").addEventListener("click", () => {
   $("menu-toggle").setAttribute("aria-expanded", String(open));
 });
 
+// Number locale is a project-level default with a per-user override in the
+// toolbar. "auto" follows the browser language; the fallback is Polish, the
+// deployment default for this demo. Change NUMBER_LOCALE_DEFAULT (or the
+// toolbar selection) to use another system.
+const NUMBER_LOCALE_DEFAULT = "pl-PL";
+const NUMBER_LOCALE_STORAGE_KEY = "mis.numberLocale.v1";
+const NUMBER_LOCALE_OPTIONS = new Set(["auto", "pl-PL", "en-IE"]);
+let numberLocalePreference = NUMBER_LOCALE_DEFAULT;
+let numberLocale = NUMBER_LOCALE_DEFAULT;
+let fmtEur;
+let fmtInt;
+let drillInteger;
+let drillDecimalFormatters = new Map();
+
+function resolveNumberLocale(preference) {
+  if (preference !== "auto") return preference;
+  const languages = navigator.languages?.length
+    ? navigator.languages : [navigator.language || ""];
+  for (const language of languages) {
+    if (/^pl\b/i.test(language)) return "pl-PL";
+    if (/^en\b/i.test(language)) return "en-IE";
+  }
+  return NUMBER_LOCALE_DEFAULT;
+}
+
+function configureNumberLocale(preference, { persist = false, rerender = false } = {}) {
+  numberLocalePreference = NUMBER_LOCALE_OPTIONS.has(preference)
+    ? preference : NUMBER_LOCALE_DEFAULT;
+  numberLocale = resolveNumberLocale(numberLocalePreference);
+  fmtEur = new Intl.NumberFormat(numberLocale, {
+    style: "currency", currency: "EUR",
+    minimumFractionDigits: 0, maximumFractionDigits: 2,
+  });
+  fmtInt = new Intl.NumberFormat(numberLocale);
+  drillInteger = new Intl.NumberFormat(numberLocale, { maximumFractionDigits: 0 });
+  drillDecimalFormatters = new Map();
+  if (persist) {
+    try { localStorage.setItem(NUMBER_LOCALE_STORAGE_KEY, numberLocalePreference); }
+    catch { /* private mode */ }
+  }
+  const select = $("select-number-locale");
+  if (select) select.value = numberLocalePreference;
+  if (rerender && currentUser && !$("app").hidden) selectPage(state.page);
+}
+
+function readNumberLocalePreference() {
+  try {
+    const saved = localStorage.getItem(NUMBER_LOCALE_STORAGE_KEY);
+    if (NUMBER_LOCALE_OPTIONS.has(saved)) return saved;
+  } catch { /* private mode */ }
+  return NUMBER_LOCALE_DEFAULT;
+}
+
+function initNumberLocale() {
+  configureNumberLocale(readNumberLocalePreference());
+  const select = $("select-number-locale");
+  if (!select) return;
+  select.addEventListener("change", () => {
+    configureNumberLocale(select.value, { persist: true, rerender: true });
+  });
+}
+
+function decimalFormatter(decimals) {
+  if (!drillDecimalFormatters.has(decimals)) {
+    drillDecimalFormatters.set(decimals, new Intl.NumberFormat(numberLocale, {
+      minimumFractionDigits: decimals, maximumFractionDigits: decimals,
+    }));
+  }
+  return drillDecimalFormatters.get(decimals);
+}
+
+function formatNumber(value, decimals = 0) {
+  return decimalFormatter(decimals).format(value);
+}
+
+function formatPercent(value, decimals = 1) {
+  return `${formatNumber(value, decimals)}%`;
+}
+
 // Keep precise amounts in tables and expose them on the compact KPI value.
 function formatKpiValue(value, fmt) {
   if (typeof value === "number" && Math.abs(value) >= 1000000 && ["eur", "int"].includes(fmt)) {
-    return new Intl.NumberFormat("en-IE", {
+    return new Intl.NumberFormat(numberLocale, {
       notation: "compact", maximumFractionDigits: 2,
       ...(fmt === "eur" ? { style: "currency", currency: "EUR" } : {}),
     }).format(value);
   }
   return formatValue(value, fmt);
 }
-
-const fmtEur = new Intl.NumberFormat("en-IE", { style: "currency", currency: "EUR",
-  minimumFractionDigits: 0, maximumFractionDigits: 2 });
-const fmtInt = new Intl.NumberFormat("en-IE");
 
 function monthLabel(ym) {
   const [y, m] = ym.split("-");
@@ -255,8 +350,8 @@ function formatValue(value, fmt) {
   switch (fmt) {
     case "eur": return fmtEur.format(value);
     case "int": return fmtInt.format(value);
-    case "pct": return `${Number(value).toFixed(2)}%`;
-    case "dec": return Number(value).toFixed(2);
+    case "pct": return `${decimalFormatter(2).format(Number(value))}%`;
+    case "dec": return decimalFormatter(2).format(Number(value));
     default: return String(value);
   }
 }
@@ -379,6 +474,13 @@ function restoreUrlState() {
   ledgerState.page = Number.isFinite(pageValue) && pageValue > 0 ? pageValue : 1;
   const sizeValue = parseInt(pick("lsize", stored.pageSize, ledgerState.pageSize), 10);
   ledgerState.pageSize = [25, 50, 100, 200].includes(sizeValue) ? sizeValue : 50;
+
+  // Hierarchy drill row density survives reloads, like the ledger filters.
+  const storedDensity = persisted.drill?.density;
+  drillTreeState.density = ["compact", "comfortable", "flat"].includes(storedDensity)
+    ? storedDensity : "compact";
+  drillTreeState.customColumns = normalizeDrillCustomColumns(
+    persisted.drill?.customColumns);
 }
 
 function selectPage(id) {
@@ -404,9 +506,13 @@ function selectPage(id) {
   else if (item.type === "cockpit") loadCockpitPage(item.cockpit);
   else if (item.type === "advisors") loadAdvisorsPage();
   else if (item.type === "performance") loadPerformancePage();
-  else if (item.type === "hierarchy") loadHierarchyPage();
+  else if (item.type === "drilltree") loadHierarchyDrillPage();
+  else if (item.type === "productdrill") loadProductDrillPage();
+  else if (item.type === "productmatrix") loadProductMatrixPage();
+  else if (item.type === "productnested") loadProductNestedPage();
   else if (item.type === "league") loadLeaguePage();
   else if (item.type === "quality") loadQualityPage();
+  else if (item.type === "progressgallery") loadProgressGalleryPage();
   else if (item.type === "personal") loadPersonalPage(item.scope);
   else if (item.type === "brief") loadBriefPage();
   else loadReportPage();
@@ -912,9 +1018,11 @@ function formatChartValue(value) {
   const n = Number(value);
   if (!Number.isFinite(n)) return String(value ?? "");
   if (Math.abs(n) >= 1000) {
-    return new Intl.NumberFormat("en-IE", { notation: "compact", maximumFractionDigits: 1 }).format(n);
+    return new Intl.NumberFormat(numberLocale, {
+      notation: "compact", maximumFractionDigits: 1,
+    }).format(n);
   }
-  return Number.isInteger(n) ? fmtInt.format(n) : n.toFixed(2);
+  return Number.isInteger(n) ? fmtInt.format(n) : decimalFormatter(2).format(n);
 }
 
 // Draws a total in the middle of a doughnut (registered once, opt-in per chart).
@@ -1325,7 +1433,7 @@ async function loadPerformancePage(dim = "branch") {
       const card = document.createElement("article");
       card.className = "comparison-card card";
       const delta = value.delta_pct === null ? "—"
-        : `${value.delta_pct >= 0 ? "+" : ""}${value.delta_pct.toFixed(2)}%`;
+        : `${value.delta_pct >= 0 ? "+" : ""}${formatPercent(value.delta_pct, 2)}`;
       const codeEl = document.createElement("div");
       codeEl.className = "comparison-code";
       codeEl.textContent = code;
@@ -1350,37 +1458,2434 @@ async function loadPerformancePage(dim = "branch") {
   }
 }
 
-async function loadHierarchyPage() {
-  setLayout({ custom: true, fromTo: false });
-  const requestId = ++pageRequestId;
-  try {
-    const payload = await fetchJSON(`/api/hierarchy?${temporalParams()}`);
-    if (requestId !== pageRequestId) return;
-    $("page-subtitle").textContent = contextText(payload.reporting_context) + scopeNote();
-    const regions = payload.regions.map((region) => `<details class="org-region" open>
-      <summary>${escAttr(region.name)} <span>${region.branches.length} branches</span></summary>
-      ${region.branches.map((branch) => `<details class="org-branch">
-        <summary>${escAttr(branch.name)} <span>${branch.advisors.length} advisors</span></summary>
-        <div class="org-advisors">${branch.advisors.map((advisor) =>
-          `<span><b>${escAttr(advisor.name)}</b><small>${escAttr(advisor.role)} · since ${advisor.valid_from}</small></span>`
-        ).join("")}</div></details>`).join("")}</details>`).join("");
-    const changeColumns = [
-      { key: "effective_date", label: "Effective date" }, { key: "advisor_code", label: "Code" },
-      { key: "advisor_name", label: "Advisor" }, { key: "to_branch", label: "New branch" },
-      { key: "reason", label: "Reason" },
-    ];
-    const changeRows = payload.changes.map((row) => changeColumns.map((column) => row[column.key]));
-    $("custom-page").innerHTML = `<div class="org-grid"><section class="card org-tree">
-      <div class="card-head"><div><h2>Hierarchy at snapshot</h2><div class="card-sub">Region → branch → advisor</div></div></div>
-      ${regions || '<div class="empty">No entities in your scope.</div>'}</section>
-      <section class="card"><div class="card-head"><div><h2>Assignment changes</h2>
-      <div class="card-sub">SCD type 2 history effective by the selected date</div></div></div>
-      <div id="org-change-table" class="table-wrap"></div></section></div>`;
-    renderTable($("org-change-table"), changeColumns, changeRows, "org-changes");
-  } catch (err) {
-    if (requestId !== pageRequestId) return;
-    showNotice(`Could not load organization history: ${err.message}`);
+/* --------------------------------------------- hierarchy drill (BI style) */
+
+const DRILL_LEVEL_NAMES = { region: "Region", branch: "Branch", advisor: "Advisor" };
+const DRILL_STATUS_LABELS = {
+  good: "On plan", warning: "Watch", critical: "Below plan", neutral: "—",
+};
+// The gauge is a UI-only column: it reuses the attainment value so the API,
+// the CSV and the workbooks keep their existing shape.
+const DRILL_EXTRA_COLUMNS = [{
+  key: "progress", label: "Progress", fmt: "progress",
+  description: "Plan completion as a battery gauge: Booked ÷ Plan. The " +
+    "number is the same attainment percentage; the gauge is an alternative " +
+    "to the status colour and works without colour vision.",
+}];
+const drillSelection = { anchor: null, focus: null, dragging: false, dragged: false };
+let drillTipElement = null;
+let drillMenuWired = false;
+let drillDocWired = false;
+
+// Dense management-report numbers: no currency symbol in every cell, no
+// unnecessary decimals, tabular alignment handled by the stylesheet.
+function formatDrillValue(value, fmt) {
+  if (value === null || value === undefined) return "—";
+  switch (fmt) {
+    case "eur": return drillInteger.format(value);
+    case "int": return drillInteger.format(value);
+    case "pct": return formatPercent(value, 1);
+    case "dec": return decimalFormatter(1).format(Number(value));
+    default: return String(value);
   }
+}
+
+// EUR headers carry the currency once instead of repeating it in every cell.
+function drillColumnHeader(column) {
+  const label = String(column?.label ?? "");
+  if (column?.custom && column.fmt === "tys" && !/tys/i.test(label)) {
+    return `${label} (tys)`;
+  }
+  if (column?.fmt === "eur" && !label.includes("€")) return `${label} (€)`;
+  return label;
+}
+
+/* ------------------------------------------ custom columns (browser only) */
+
+// These columns never reach the API: the formula is evaluated against the
+// cells already on the page, so calculations stay instant and the server
+// contract is untouched. CSV copy can include them; XLSB exports cannot.
+const DRILL_CUSTOM_LIMIT = 8;
+const DRILL_CUSTOM_FORMATS = new Set(["num", "pct", "eur", "int", "tys"]);
+const drillFormulaCache = new Map();
+const drillColumnRefsCache = new WeakMap();
+
+function drillCustomId() {
+  return `custom_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function drillCustomColumnSpecs() {
+  return drillTreeState.customColumns.map((column) => ({
+    ...column, key: column.id, custom: true,
+  }));
+}
+
+function drillNumericRefs(root) {
+  if (!root) return new Map();
+  const cached = drillColumnRefsCache.get(root);
+  if (cached) return cached;
+  const refs = new Map();
+  const register = (alias, key) => {
+    const name = String(alias ?? "").trim().toLowerCase();
+    if (name) refs.set(name, key);
+  };
+  for (const column of [...(root.columns || []), ...DRILL_EXTRA_COLUMNS]) {
+    if (!["eur", "int", "pct", "dec"].includes(column.fmt)) continue;
+    register(column.label, column.key);
+    register(column.key, column.key);
+    if (column.fmt === "eur") {
+      register(`${column.label} (€)`, column.key);
+      register(`${column.label} (EUR)`, column.key);
+    }
+  }
+  // The Progress gauge repeats attainment, so either name is a valid input.
+  register("progress", "attainment");
+  drillColumnRefsCache.set(root, refs);
+  return refs;
+}
+
+function tokenizeDrillFormula(source) {
+  const text = String(source ?? "")
+    .replace(/[×✕]/g, "*")
+    .replace(/[÷]/g, "/")
+    .replace(/[−–—]/g, "-");
+  const tokens = [];
+  let index = 0;
+  while (index < text.length) {
+    const char = text[index];
+    if (/\s/.test(char)) { index += 1; continue; }
+    if (/[0-9.]/.test(char)) {
+      const match = /^(?:\d+(?:\.\d*)?|\.\d+)/.exec(text.slice(index));
+      if (!match) {
+        throw new Error(`Unexpected number near “${text.slice(index, index + 8)}”.`);
+      }
+      tokens.push({ type: "number", value: Number(match[0]) });
+      index += match[0].length;
+      continue;
+    }
+    if (char === "[") {
+      const end = text.indexOf("]", index + 1);
+      if (end === -1) throw new Error("Close the column name with ].");
+      const name = text.slice(index + 1, end).trim();
+      if (!name) throw new Error("A column reference cannot be empty.");
+      tokens.push({ type: "ref", value: name });
+      index = end + 1;
+      continue;
+    }
+    if (/[A-Za-z_]/.test(char)) {
+      const match = /^[A-Za-z_][A-Za-z0-9_]*/.exec(text.slice(index));
+      tokens.push({ type: "ref", value: match[0] });
+      index += match[0].length;
+      continue;
+    }
+    if ("+-*/()".includes(char)) {
+      tokens.push({ type: char });
+      index += 1;
+      continue;
+    }
+    throw new Error(`Unexpected character “${char}”. Use numbers, column names, `
+      + "+, −, ×, ÷ and ( ).");
+  }
+  return tokens;
+}
+
+function evaluateDrillNode(node, resolve) {
+  if (node.type === "number") return node.value;
+  if (node.type === "ref") {
+    const value = resolve(node.value);
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  }
+  if (node.type === "unary") {
+    const value = evaluateDrillNode(node.value, resolve);
+    return value === null ? null : (node.op === "-" ? -value : value);
+  }
+  const left = evaluateDrillNode(node.left, resolve);
+  const right = evaluateDrillNode(node.right, resolve);
+  if (left === null || right === null) return null;
+  let result;
+  switch (node.op) {
+    case "+": result = left + right; break;
+    case "-": result = left - right; break;
+    case "*": result = left * right; break;
+    case "/":
+      if (right === 0) return null;
+      result = left / right;
+      break;
+    default: return null;
+  }
+  return Number.isFinite(result) ? result : null;
+}
+
+// A small recursive-descent parser — deliberately not eval(), so a formula
+// stored in localStorage can never execute arbitrary code.
+function compileDrillFormula(source) {
+  const tokens = tokenizeDrillFormula(source);
+  if (!tokens.length) throw new Error("Write a formula first.");
+  let index = 0;
+  const refs = new Set();
+
+  function parsePrimary() {
+    const token = tokens[index];
+    if (!token) throw new Error("The formula ends too early.");
+    if (token.type === "number") {
+      index += 1;
+      return { type: "number", value: token.value };
+    }
+    if (token.type === "ref") {
+      index += 1;
+      refs.add(token.value);
+      return { type: "ref", value: token.value };
+    }
+    if (token.type === "(") {
+      index += 1;
+      const node = parseExpression();
+      if (tokens[index]?.type !== ")") throw new Error("Missing a closing ).");
+      index += 1;
+      return node;
+    }
+    throw new Error(`Unexpected “${token.type}” in the formula.`);
+  }
+
+  function parseUnary() {
+    const token = tokens[index];
+    if (token?.type === "+" || token?.type === "-") {
+      index += 1;
+      return { type: "unary", op: token.type, value: parseUnary() };
+    }
+    return parsePrimary();
+  }
+
+  function parseTerm() {
+    let node = parseUnary();
+    while (tokens[index]?.type === "*" || tokens[index]?.type === "/") {
+      const op = tokens[index].type;
+      index += 1;
+      node = { type: "binary", op, left: node, right: parseUnary() };
+    }
+    return node;
+  }
+
+  function parseExpression() {
+    let node = parseTerm();
+    while (tokens[index]?.type === "+" || tokens[index]?.type === "-") {
+      const op = tokens[index].type;
+      index += 1;
+      node = { type: "binary", op, left: node, right: parseTerm() };
+    }
+    return node;
+  }
+
+  const ast = parseExpression();
+  if (index < tokens.length) {
+    throw new Error(`Unexpected “${tokens[index].type}” after the formula.`);
+  }
+  const evaluate = (resolve) => evaluateDrillNode(ast, resolve);
+  evaluate.refs = [...refs];
+  return evaluate;
+}
+
+function drillFormulaFunction(source) {
+  const formula = String(source ?? "").trim();
+  if (!formula) return null;
+  if (drillFormulaCache.has(formula)) return drillFormulaCache.get(formula);
+  let compiled = null;
+  try { compiled = compileDrillFormula(formula); } catch { compiled = null; }
+  drillFormulaCache.set(formula, compiled);
+  return compiled;
+}
+
+function drillFormulaLookup(cells, root) {
+  const refs = drillNumericRefs(root);
+  return (name) => {
+    const key = refs.get(String(name ?? "").trim().toLowerCase());
+    if (!key || !cells) return null;
+    const value = cells[key];
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  };
+}
+
+function drillCustomValue(column, cells) {
+  const compiled = drillFormulaFunction(column.formula);
+  if (!compiled) return null;
+  try {
+    return compiled(drillFormulaLookup(cells, drillTreeState.children.get("root")));
+  } catch {
+    return null;
+  }
+}
+
+function drillCustomDecimals(column) {
+  const value = Number(column?.decimals);
+  return Number.isInteger(value) ? Math.max(0, Math.min(4, value)) : 2;
+}
+
+function formatDrillCustomValue(value, column) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "—";
+  if (column.fmt === "int") return drillInteger.format(Math.round(value));
+  const scaled = column.fmt === "tys" ? value / 1000 : value;
+  const decimals = drillCustomDecimals(column);
+  if (!drillDecimalFormatters.has(decimals)) {
+    drillDecimalFormatters.set(decimals, new Intl.NumberFormat(numberLocale, {
+      minimumFractionDigits: decimals, maximumFractionDigits: decimals,
+    }));
+  }
+  const text = drillDecimalFormatters.get(decimals).format(scaled);
+  return column.fmt === "pct" ? `${text}%` : text;
+}
+
+function normalizeDrillCustomColumns(value) {
+  if (!Array.isArray(value)) return [];
+  const columns = [];
+  const labels = new Set();
+  const ids = new Set();
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const label = String(item.label ?? "").trim().slice(0, 42);
+    const formula = String(item.formula ?? "").trim().slice(0, 200);
+    if (!label || !formula || labels.has(label.toLowerCase())) continue;
+    if (!drillFormulaFunction(formula)) continue;
+    const fmt = DRILL_CUSTOM_FORMATS.has(item.fmt) ? item.fmt : "num";
+    const decimals = Number(item.decimals);
+    let id = typeof item.id === "string" && /^custom_[A-Za-z0-9_]+$/.test(item.id)
+      ? item.id : drillCustomId();
+    while (ids.has(id)) id = drillCustomId();
+    columns.push({
+      id, label, formula, fmt,
+      decimals: Number.isInteger(decimals) ? Math.max(0, Math.min(4, decimals)) : 2,
+    });
+    labels.add(label.toLowerCase());
+    ids.add(id);
+    if (columns.length >= DRILL_CUSTOM_LIMIT) break;
+  }
+  return columns;
+}
+
+
+function drillTreeParams(level, parent) {
+  const params = new URLSearchParams();
+  params.set("level", level);
+  if (parent) params.set("parent", parent);
+  if (state.from) params.set("from", state.from);
+  if (state.to) params.set("to", state.to);
+  if (state.asOf) params.set("as_of", state.asOf);
+  params.set("attribution", state.attribution);
+  return params;
+}
+
+function drillFlatParams() {
+  const params = new URLSearchParams();
+  if (state.from) params.set("from", state.from);
+  if (state.to) params.set("to", state.to);
+  if (state.asOf) params.set("as_of", state.asOf);
+  params.set("attribution", state.attribution);
+  return params;
+}
+
+function drillNodeKey(level, code) {
+  return `${level}:${code}`;
+}
+
+function hierarchyExportUrl(fmt, layout) {
+  const params = new URLSearchParams();
+  if (state.from) params.set("from", state.from);
+  if (state.to) params.set("to", state.to);
+  if (state.asOf) params.set("as_of", state.asOf);
+  params.set("attribution", state.attribution);
+  params.set("layout", layout);
+  return `/api/hierarchy-drill/export/${fmt}?${params}`;
+}
+
+function syncDrillDensityButtons() {
+  document.querySelectorAll(".density-option").forEach((button) => {
+    const active = button.dataset.density === drillTreeState.density;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+  // Flat has no group rows, so expand/collapse have no meaning there. Keep
+  // both buttons in place and disable them: hiding them shifts the rest of
+  // the toolbar and makes the density switch jump between layouts.
+  const flat = drillTreeState.density === "flat";
+  const expand = $("drill-expand");
+  const collapse = $("drill-collapse");
+  if (expand) {
+    expand.hidden = false;
+    expand.disabled = flat || drillTreeState.expanding;
+    expand.textContent = drillTreeState.expanding ? "Expanding…" : "Expand all";
+    expand.title = flat
+      ? "Not available in Flat — the sheet lists leaf rows without groups"
+      : "";
+  }
+  if (collapse) {
+    collapse.hidden = false;
+    collapse.disabled = flat;
+    collapse.title = flat
+      ? "Not available in Flat — the sheet lists leaf rows without groups"
+      : "";
+  }
+}
+
+function cancelDrillExpansion() {
+  drillTreeState.expandRun += 1;
+  drillTreeState.expanding = false;
+  if (drillTreeState.expandController) {
+    drillTreeState.expandController.abort();
+    drillTreeState.expandController = null;
+  }
+  syncDrillDensityButtons();
+}
+
+function setDrillDensity(density) {
+  const wasFlat = drillTreeState.density === "flat";
+  const next = ["comfortable", "flat"].includes(density) ? density : "compact";
+  if (next === "flat" && drillTreeState.expanding) {
+    // Leaving the grouped table cancels a running Expand all instead of
+    // letting its pending batches repaint over the Flat sheet.
+    cancelDrillExpansion();
+  }
+  drillTreeState.density = next;
+  syncDrillDensityButtons();
+  syncDrillAutoExpand(drillTreeState.children.get("root"));
+  persistUiState();
+  renderDrillTable();
+  if (drillTreeState.density === "flat") {
+    void loadDrillFlatLeaves();
+  } else if (wasFlat && drillTreeState.query.trim().length >= 2) {
+    // Flat search can match ancestor names that are not loaded in the lazy
+    // tree; expand once so the same query has something to filter.
+    void expandDrillAll();
+  }
+}
+
+/* ------------------------------------------ custom column form (UI only) */
+
+function populateDrillColumnInsert() {
+  const select = $("dcf-insert");
+  if (!select) return;
+  const options = ['<option value="">Choose…</option>'];
+  for (const choice of drillFormulaColumnChoices()) {
+    options.push(`<option value="${escAttr(choice.label)}">${escAttr(choice.label)}</option>`);
+  }
+  select.innerHTML = options.join("");
+}
+
+function insertDrillColumnRef(name) {
+  const input = $("dcf-formula");
+  if (!input || !name) return;
+  const start = input.selectionStart ?? input.value.length;
+  const end = input.selectionEnd ?? start;
+  const token = `[${name}]`;
+  input.value = input.value.slice(0, start) + token + input.value.slice(end);
+  input.focus();
+  input.setSelectionRange(start + token.length, start + token.length);
+  hideDrillSuggest();
+  updateDrillColumnPreview();
+}
+
+/* Type "[" in the formula box and the numeric columns become a picker. */
+
+let drillSuggestState = {
+  open: false, items: [], index: 0, query: "", start: 0, end: 0,
+};
+
+function drillFormulaColumnChoices() {
+  const root = drillTreeState.children.get("root");
+  const seen = new Set();
+  const choices = [];
+  const source = [
+    ...(root?.columns || []),
+    ...DRILL_EXTRA_COLUMNS,
+  ];
+  for (const column of source) {
+    if (!["eur", "int", "pct", "dec"].includes(column.fmt)) continue;
+    if (seen.has(column.label.toLowerCase())) continue;
+    seen.add(column.label.toLowerCase());
+    choices.push({ label: column.label, key: column.key });
+  }
+  if (!seen.has("progress")) choices.push({ label: "Progress", key: "progress" });
+  return choices;
+}
+
+function drillFormulaSuggestContext() {
+  const input = $("dcf-formula");
+  if (!input || $("drill-column-form")?.hidden) return null;
+  const caret = input.selectionStart ?? input.value.length;
+  const before = input.value.slice(0, caret);
+  const open = before.lastIndexOf("[");
+  if (open === -1) return null;
+  if (before.indexOf("]", open) !== -1) return null;
+  const close = input.value.indexOf("]", caret);
+  const end = close === -1 ? caret : close + 1;
+  const query = input.value.slice(open + 1, close === -1 ? caret : close);
+  if (/[+\-*/()\[\]]/.test(query)) return null;
+  return { start: open, end, query: query.trim() };
+}
+
+function hideDrillSuggest() {
+  const box = $("dcf-suggest");
+  if (box) {
+    box.hidden = true;
+    box.innerHTML = "";
+  }
+  drillSuggestState = {
+    open: false, items: [], index: 0, query: "", start: 0, end: 0,
+  };
+}
+
+function updateDrillSuggest() {
+  const box = $("dcf-suggest");
+  if (!box) return;
+  const context = drillFormulaSuggestContext();
+  if (!context) {
+    hideDrillSuggest();
+    return;
+  }
+  const query = context.query.toLowerCase();
+  const items = drillFormulaColumnChoices().filter((choice) => !query
+    || choice.label.toLowerCase().includes(query)
+    || choice.key.toLowerCase().includes(query));
+  const sameQuery = drillSuggestState.open
+    && drillSuggestState.query === query;
+  const index = sameQuery
+    ? Math.min(drillSuggestState.index, Math.max(0, items.length - 1)) : 0;
+  drillSuggestState = {
+    open: true, items, index, query,
+    start: context.start, end: context.end,
+  };
+  box.innerHTML = "";
+  if (!items.length) {
+    const empty = document.createElement("div");
+    empty.className = "dcf-suggest-empty";
+    empty.textContent = "No matching numeric column.";
+    box.appendChild(empty);
+    box.hidden = false;
+    return;
+  }
+  items.forEach((item, itemIndex) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "dcf-suggest-item"
+      + (itemIndex === index ? " is-active" : "");
+    button.setAttribute("role", "option");
+    button.setAttribute("aria-selected", String(itemIndex === index));
+    const label = document.createElement("span");
+    label.textContent = item.label;
+    const key = document.createElement("small");
+    key.textContent = item.key;
+    button.append(label, key);
+    button.addEventListener("mousedown", (event) => event.preventDefault());
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      applyDrillSuggest(itemIndex);
+    });
+    box.appendChild(button);
+  });
+  box.hidden = false;
+}
+
+function moveDrillSuggest(delta) {
+  const box = $("dcf-suggest");
+  if (!box || box.hidden || !drillSuggestState.items.length) return;
+  const count = drillSuggestState.items.length;
+  drillSuggestState.index = (drillSuggestState.index + delta + count) % count;
+  const items = [...box.querySelectorAll(".dcf-suggest-item")];
+  items.forEach((item, index) => {
+    const active = index === drillSuggestState.index;
+    item.classList.toggle("is-active", active);
+    item.setAttribute("aria-selected", String(active));
+  });
+  items[drillSuggestState.index]?.scrollIntoView({ block: "nearest" });
+}
+
+function applyDrillSuggest(index) {
+  const item = drillSuggestState.items[index];
+  const input = $("dcf-formula");
+  if (!item || !input) return;
+  const before = input.value.slice(0, drillSuggestState.start);
+  const after = input.value.slice(drillSuggestState.end);
+  const token = `[${item.label}]`;
+  input.value = before + token + after;
+  const caret = before.length + token.length;
+  input.focus();
+  input.setSelectionRange(caret, caret);
+  hideDrillSuggest();
+  updateDrillColumnPreview();
+}
+
+function handleDrillFormulaKeydown(event) {
+  const box = $("dcf-suggest");
+  const open = Boolean(box && !box.hidden && drillSuggestState.open);
+  if (!open) return;
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    moveDrillSuggest(event.key === "ArrowDown" ? 1 : -1);
+  } else if (event.key === "Enter" || event.key === "Tab") {
+    if (!drillSuggestState.items.length) return;
+    event.preventDefault();
+    event.stopPropagation();
+    applyDrillSuggest(drillSuggestState.index);
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    hideDrillSuggest();
+  }
+}
+
+
+function updateDrillColumnPreview() {
+  const formulaInput = $("dcf-formula");
+  const preview = $("dcf-preview");
+  if (!formulaInput || !preview) return;
+  preview.classList.remove("is-invalid");
+  const formula = formulaInput.value.trim();
+  if (!formula) { preview.textContent = ""; return; }
+  const compiled = drillFormulaFunction(formula);
+  if (!compiled) {
+    preview.textContent = "Formula is not complete yet.";
+    preview.classList.add("is-invalid");
+    return;
+  }
+  const root = drillTreeState.children.get("root");
+  if (!root) { preview.textContent = "Load the hierarchy to preview."; return; }
+  const refs = drillNumericRefs(root);
+  const unknown = (compiled.refs || [])
+    .filter((name) => !refs.has(name.trim().toLowerCase()));
+  if (unknown.length) {
+    preview.textContent = `Unknown column: ${unknown.join(", ")}`;
+    preview.classList.add("is-invalid");
+    return;
+  }
+  const first = root.rows?.[0] || root.total;
+  const cells = first?.cells || root.total?.cells;
+  if (!cells) { preview.textContent = ""; return; }
+  const sample = {
+    fmt: $("dcf-fmt")?.value || "num",
+    decimals: Number($("dcf-decimals")?.value ?? 2),
+  };
+  const value = compiled(drillFormulaLookup(cells, root));
+  preview.textContent = `Preview · ${first.name || "Total"}: `
+    + formatDrillCustomValue(value, sample);
+}
+
+function submitDrillCustomColumn(event) {
+  event.preventDefault();
+  const error = $("dcf-error");
+  const fail = (message) => {
+    if (error) {
+      error.hidden = false;
+      error.textContent = message;
+    }
+  };
+  if (error) { error.hidden = true; error.textContent = ""; }
+  const label = String($("dcf-label")?.value ?? "").trim();
+  const formula = String($("dcf-formula")?.value ?? "").trim();
+  const fmt = DRILL_CUSTOM_FORMATS.has($("dcf-fmt")?.value)
+    ? $("dcf-fmt").value : "num";
+  const decimalsValue = Number($("dcf-decimals")?.value ?? 2);
+  const decimals = Number.isInteger(decimalsValue)
+    ? Math.max(0, Math.min(4, decimalsValue)) : 2;
+  if (!label) return fail("Give the column a name.");
+  if (label.length > 42) return fail("Keep the name to 42 characters or fewer.");
+  if (!formula) return fail("Write a formula, for example [Booked] / [Plan].");
+  if (drillTreeState.customColumns.length >= DRILL_CUSTOM_LIMIT) {
+    return fail(`The table supports up to ${DRILL_CUSTOM_LIMIT} custom columns.`);
+  }
+  if (drillTreeState.customColumns.some(
+    (column) => column.label.toLowerCase() === label.toLowerCase())) {
+    return fail(`A column named “${label}” already exists.`);
+  }
+  let compiled;
+  try {
+    compiled = compileDrillFormula(formula);
+  } catch (err) {
+    return fail(err.message);
+  }
+  const root = drillTreeState.children.get("root");
+  if (!root) return fail("The hierarchy is still loading.");
+  const refs = drillNumericRefs(root);
+  const unknown = (compiled.refs || [])
+    .filter((name) => !refs.has(name.trim().toLowerCase()));
+  if (unknown.length) {
+    return fail(`Unknown column: ${unknown.join(", ")}. Use the names from ` +
+      "the header, for example [Booked], [Plan], [Attainment].");
+  }
+  const custom = {
+    id: drillCustomId(),
+    label,
+    formula,
+    fmt,
+    decimals,
+  };
+  drillTreeState.customColumns.push(custom);
+  persistUiState();
+  setDrillColumnForm(false);
+  resetDrillColumnForm();
+  renderDrillTable();
+  document.querySelector(`th[data-column-key="${custom.id}"]`)
+    ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  showToast(`Added column “${label}”.`, { type: "success" });
+  return undefined;
+}
+
+function removeDrillCustomColumn(id) {
+  const column = drillTreeState.customColumns.find((item) => item.id === id);
+  if (!column) return;
+  drillTreeState.customColumns = drillTreeState.customColumns
+    .filter((item) => item.id !== id);
+  if (drillTreeState.sort.key === id) {
+    drillTreeState.sort = { key: "amount", dir: -1 };
+  }
+  persistUiState();
+  renderDrillTable();
+  showToast(`Removed column “${column.label}”.`);
+}
+
+function setDrillColumnForm(open) {
+  const form = $("drill-column-form");
+  const button = $("drill-add-column");
+  if (!form || !button) return;
+  form.hidden = !open;
+  button.setAttribute("aria-expanded", String(open));
+  if (open) {
+    populateDrillColumnInsert();
+    const error = $("dcf-error");
+    if (error) { error.hidden = true; error.textContent = ""; }
+    updateDrillColumnPreview();
+    $("dcf-label")?.focus();
+  }
+  hideDrillSuggest();
+}
+
+function resetDrillColumnForm() {
+  if ($("dcf-label")) $("dcf-label").value = "";
+  if ($("dcf-formula")) $("dcf-formula").value = "";
+  if ($("dcf-fmt")) $("dcf-fmt").value = "num";
+  if ($("dcf-decimals")) $("dcf-decimals").value = "2";
+  const error = $("dcf-error");
+  if (error) { error.hidden = true; error.textContent = ""; }
+  const preview = $("dcf-preview");
+  if (preview) { preview.textContent = ""; preview.classList.remove("is-invalid"); }
+}
+
+function wireDrillColumnForm() {
+  const form = $("drill-column-form");
+  const button = $("drill-add-column");
+  if (!form || !button) return;
+  button.addEventListener("click", () => setDrillColumnForm(form.hidden));
+  $("dcf-cancel")?.addEventListener("click", () => {
+    setDrillColumnForm(false);
+    button.focus();
+  });
+  $("dcf-formula")?.addEventListener("input", () => {
+    updateDrillColumnPreview();
+    updateDrillSuggest();
+  });
+  const formulaInput = $("dcf-formula");
+  formulaInput?.addEventListener("keydown", handleDrillFormulaKeydown);
+  formulaInput?.addEventListener("click", updateDrillSuggest);
+  formulaInput?.addEventListener("keyup", (event) => {
+    if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+      updateDrillSuggest();
+    }
+  });
+  formulaInput?.addEventListener("blur", hideDrillSuggest);
+  $("dcf-fmt")?.addEventListener("change", updateDrillColumnPreview);
+  $("dcf-decimals")?.addEventListener("change", updateDrillColumnPreview);
+  $("dcf-insert")?.addEventListener("change", (event) => {
+    insertDrillColumnRef(event.target.value);
+    event.target.value = "";
+  });
+  form.addEventListener("submit", submitDrillCustomColumn);
+  form.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    setDrillColumnForm(false);
+    button.focus();
+  });
+}
+
+function drillTableElement() {
+  return document.querySelector("#dgrid table.drill-table");
+}
+
+function drillCell(row, col) {
+  const table = drillTableElement();
+  if (!table) return null;
+  const tr = table.querySelector(`tbody tr[data-row="${row}"]`);
+  return tr ? tr.querySelector(`td[data-col="${col}"]`) : null;
+}
+
+function drillMaxCell() {
+  return { rows: drillDisplaySnapshot.length, cols: drillColumns().length };
+}
+
+function drillSelectionBounds() {
+  const { anchor, focus } = drillSelection;
+  if (!anchor || !focus) return null;
+  return {
+    r1: Math.min(anchor.row, focus.row), r2: Math.max(anchor.row, focus.row),
+    c1: Math.min(anchor.col, focus.col), c2: Math.max(anchor.col, focus.col),
+  };
+}
+
+function applyDrillSelection() {
+  const table = drillTableElement();
+  if (!table) return;
+  const bounds = drillSelectionBounds();
+  table.querySelectorAll("tbody td[data-col]").forEach((td) => {
+    const row = Number(td.parentElement.dataset.row);
+    const col = Number(td.dataset.col);
+    const selected = Boolean(bounds)
+      && row >= bounds.r1 && row <= bounds.r2
+      && col >= bounds.c1 && col <= bounds.c2;
+    const active = Boolean(bounds) && Boolean(drillSelection.focus)
+      && drillSelection.focus.row === row && drillSelection.focus.col === col;
+    td.classList.toggle("is-selected", selected);
+    td.classList.toggle("is-active", active);
+  });
+  const boundsForHeaders = bounds;
+  const columnCount = drillColumns().length;
+  const rowCount = drillDisplaySnapshot.length;
+  table.querySelectorAll("tbody th.flat-rownum").forEach((th) => {
+    const row = Number(th.dataset.row);
+    const selected = Boolean(boundsForHeaders)
+      && boundsForHeaders.c1 === 0 && boundsForHeaders.c2 === columnCount - 1
+      && row >= boundsForHeaders.r1 && row <= boundsForHeaders.r2;
+    th.classList.toggle("is-selected", selected);
+  });
+  table.querySelectorAll("thead th.flat-letter").forEach((th) => {
+    const col = Number(th.dataset.col);
+    const selected = Boolean(boundsForHeaders)
+      && boundsForHeaders.r1 === 0 && boundsForHeaders.r2 === rowCount - 1
+      && col >= boundsForHeaders.c1 && col <= boundsForHeaders.c2;
+    th.classList.toggle("is-selected", selected);
+  });
+}
+
+function selectDrillCell(row, col, extend = false) {
+  if (extend && drillSelection.anchor) {
+    drillSelection.focus = { row, col };
+  } else {
+    drillSelection.anchor = { row, col };
+    drillSelection.focus = { row, col };
+  }
+  applyDrillSelection();
+}
+
+function clearDrillSelection(apply = true) {
+  drillSelection.anchor = null;
+  drillSelection.focus = null;
+  if (apply) applyDrillSelection();
+}
+
+function selectAllDrillCells() {
+  const max = drillMaxCell();
+  if (!max.rows || !max.cols) return;
+  drillSelection.anchor = { row: 0, col: 0 };
+  drillSelection.focus = { row: max.rows - 1, col: max.cols - 1 };
+  applyDrillSelection();
+  drillTableElement()?.focus({ preventScroll: true });
+}
+
+function moveDrillSelection(deltaRow, deltaCol, extend = false) {
+  const max = drillMaxCell();
+  if (!max.rows || !max.cols) return;
+  if (!drillSelection.focus) {
+    selectDrillCell(0, 0);
+    return;
+  }
+  const next = {
+    row: Math.max(0, Math.min(max.rows - 1, drillSelection.focus.row + deltaRow)),
+    col: Math.max(0, Math.min(max.cols - 1, drillSelection.focus.col + deltaCol)),
+  };
+  if (!drillSelection.anchor || !extend) drillSelection.anchor = { ...next };
+  drillSelection.focus = next;
+  ensureDrillCellVisible(next.row, next.col);
+  applyDrillSelection();
+  drillCell(next.row, next.col)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+// Excel-style Ctrl+Arrow: jump to the table edge in the requested direction.
+// Used by Flat only; the grouped densities keep the familiar one-cell move.
+function jumpDrillSelectionToEdge(deltaRow, deltaCol, extend = false) {
+  const max = drillMaxCell();
+  if (!max.rows || !max.cols) return;
+  const focus = drillSelection.focus || { row: 0, col: 0 };
+  const next = {
+    row: deltaRow < 0 ? 0 : deltaRow > 0 ? max.rows - 1 : focus.row,
+    col: deltaCol < 0 ? 0 : deltaCol > 0 ? max.cols - 1 : focus.col,
+  };
+  if (!drillSelection.anchor || !extend) drillSelection.anchor = { ...next };
+  drillSelection.focus = next;
+  ensureDrillCellVisible(next.row, next.col);
+  applyDrillSelection();
+  drillCell(next.row, next.col)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+function drillColumns() {
+  const root = drillTreeState.children.get("root");
+  return [
+    ...(root?.columns || []),
+    ...DRILL_EXTRA_COLUMNS,
+    ...drillCustomColumnSpecs(),
+  ];
+}
+
+function drillSelectionMatrix() {
+  const bounds = drillSelectionBounds();
+  if (!bounds) return null;
+  const columns = drillColumns();
+  const display = drillDisplaySnapshot;
+  if (!display.length || !columns.length) return null;
+  const clean = (value) => String(value ?? "").replace(/[\t\r\n]+/g, " ");
+  const header = columns.slice(bounds.c1, bounds.c2 + 1).map((column) => ({
+    value: clean(drillColumnHeader(column)),
+    numeric: false,
+  }));
+  const rows = [];
+  for (let row = bounds.r1; row <= bounds.r2; row += 1) {
+    const item = display[row];
+    if (!item) continue;
+    const cells = [];
+    for (let col = bounds.c1; col <= bounds.c2; col += 1) {
+      const column = columns[col];
+      if (!column) continue;
+      const value = clean(drillCopyValue(column, item.cells, item));
+      cells.push({
+        value,
+        numeric: column.fmt !== "str" && column.fmt !== "status" && value !== "",
+      });
+    }
+    if (cells.length) rows.push(cells);
+  }
+  return rows.length ? { header, rows } : null;
+}
+
+async function copyDrillSelection(notify = true) {
+  const selection = drillSelectionMatrix();
+  if (!selection) {
+    if (notify) showToast("Select cells first, then copy.");
+    return false;
+  }
+  const rows = [selection.header, ...selection.rows];
+  const cellHtml = (cell) => (cell.numeric
+    ? `<td x:num="${escAttr(cell.value)}">${escAttr(cell.value)}</td>`
+    : `<td>${escAttr(cell.value)}</td>`);
+  const tsv = rows.map((row) => row.map((cell) => cell.value).join("\t"))
+    .join("\r\n");
+  const html = "<html><head><meta charset=\"utf-8\"></head><body><table>"
+    + "<thead><tr>" + selection.header.map(
+      (cell) => `<th>${escAttr(cell.value)}</th>`).join("") + "</tr></thead><tbody>"
+    + selection.rows.map((row) => "<tr>" + row.map(cellHtml).join("") + "</tr>").join("")
+    + "</tbody></table></body></html>";
+  let copied = false;
+  try {
+    if (navigator.clipboard && window.ClipboardItem) {
+      await navigator.clipboard.write([new ClipboardItem({
+        "text/plain": new Blob([tsv], { type: "text/plain" }),
+        "text/html": new Blob([html], { type: "text/html" }),
+      })]);
+      copied = true;
+    }
+  } catch { copied = false; }
+  if (!copied) {
+    const area = document.createElement("textarea");
+    area.value = tsv;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.left = "-9999px";
+    area.style.top = "0";
+    document.body.appendChild(area);
+    area.select();
+    try { copied = document.execCommand("copy"); } catch { copied = false; }
+    area.remove();
+  }
+  if (notify) {
+    if (copied) {
+      showToast(`Copied ${selection.rows.length} × ${selection.header.length} `
+        + `cells with headers`, { type: "success" });
+    } else {
+      showToast("Could not copy the selection.", { type: "error" });
+    }
+  }
+  return copied;
+}
+
+function ensureDrillTip() {
+  if (!drillTipElement) {
+    drillTipElement = document.createElement("div");
+    drillTipElement.className = "drill-tip";
+    drillTipElement.setAttribute("role", "tooltip");
+    drillTipElement.hidden = true;
+    document.body.appendChild(drillTipElement);
+  }
+  return drillTipElement;
+}
+
+function showDrillTip(target, text) {
+  if (!text) return;
+  const tip = ensureDrillTip();
+  tip.hidden = false;
+  tip.classList.remove("is-visible");
+  tip.textContent = text;
+  const targetRect = target.getBoundingClientRect();
+  const tipRect = tip.getBoundingClientRect();
+  let left = targetRect.left + targetRect.width / 2 - tipRect.width / 2;
+  left = Math.max(8, Math.min(left, window.innerWidth - tipRect.width - 8));
+  let top = targetRect.bottom + 7;
+  if (top + tipRect.height > window.innerHeight - 8) {
+    top = targetRect.top - tipRect.height - 7;
+  }
+  tip.style.left = `${left}px`;
+  tip.style.top = `${top}px`;
+  requestAnimationFrame(() => tip.classList.add("is-visible"));
+}
+
+function hideDrillTip() {
+  if (!drillTipElement) return;
+  drillTipElement.classList.remove("is-visible");
+  drillTipElement.hidden = true;
+}
+
+function bindDrillTip(th, text) {
+  if (!text) return;
+  th.dataset.tip = text;
+  th.addEventListener("mouseenter", () => showDrillTip(th, text));
+  th.addEventListener("mouseleave", hideDrillTip);
+  th.addEventListener("click", hideDrillTip);
+}
+
+function openDrillMenu(x, y) {
+  const menu = $("drill-menu");
+  if (!menu) return;
+  hideDrillTip();
+  menu.hidden = false;
+  menu.style.left = "0px";
+  menu.style.top = "0px";
+  const rect = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - rect.width - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - rect.height - 8))}px`;
+  const hasSelection = Boolean(drillSelection.anchor);
+  menu.querySelectorAll('[data-action="copy"], [data-action="clear"]').forEach(
+    (item) => { item.disabled = !hasSelection; });
+  const flat = drillTreeState.density === "flat";
+  menu.querySelectorAll('[data-action="expand"], [data-action="collapse"]').forEach(
+    (item) => { item.hidden = flat; });
+  menu.querySelector('[role="menuitem"]:not([disabled]):not([hidden])')?.focus();
+}
+
+function closeDrillMenu(returnFocus = false) {
+  const menu = $("drill-menu");
+  if (!menu || menu.hidden) return;
+  menu.hidden = true;
+  if (returnFocus) drillTableElement()?.focus({ preventScroll: true });
+}
+
+function exportDrillExcel() {
+  const link = document.createElement("a");
+  link.href = hierarchyExportUrl("xlsb", "report");
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+async function runDrillMenuAction(action) {
+  if (action === "copy") await copyDrillSelection(true);
+  else if (action === "select-all") selectAllDrillCells();
+  else if (action === "expand") {
+    if (drillTreeState.density !== "flat") await expandDrillAll();
+  } else if (action === "collapse") {
+    if (drillTreeState.density !== "flat") collapseDrillAll();
+  } else if (action === "export-excel") exportDrillExcel();
+  else if (action === "find") {
+    const input = $("drill-search");
+    input?.focus();
+    input?.select();
+  } else if (action === "clear") clearDrillSelection();
+}
+
+function wireDrillMenu() {
+  const menu = $("drill-menu");
+  if (!menu || menu.dataset.wired === "1") return;
+  menu.dataset.wired = "1";
+  menu.addEventListener("click", async (event) => {
+    const item = event.target.closest("[data-action]");
+    if (!item || item.disabled) return;
+    const action = item.dataset.action;
+    closeDrillMenu(false);
+    await runDrillMenuAction(action);
+  });
+  menu.addEventListener("keydown", (event) => {
+    const items = [...menu.querySelectorAll('[role="menuitem"]:not([disabled])')];
+    const index = items.indexOf(document.activeElement);
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      items[(index + 1) % items.length]?.focus();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      items[(index - 1 + items.length) % items.length]?.focus();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      closeDrillMenu(true);
+    } else if (event.key === "Tab") {
+      closeDrillMenu(false);
+    }
+  });
+}
+
+function ensureDrillDocumentListeners() {
+  if (drillDocWired) return;
+  drillDocWired = true;
+  document.addEventListener("pointerup", () => { drillSelection.dragging = false; });
+  document.addEventListener("pointerdown", (event) => {
+    const menu = $("drill-menu");
+    if (menu && !menu.hidden && !event.target.closest("#drill-menu")) {
+      closeDrillMenu(false);
+    }
+  });
+  window.addEventListener("scroll", () => {
+    hideDrillTip();
+    closeDrillMenu(false);
+  }, true);
+  window.addEventListener("resize", () => {
+    hideDrillTip();
+    closeDrillMenu(false);
+  });
+}
+
+function wireDrillInteractions() {
+  const host = $("dgrid");
+  if (!host || host.dataset.drillWired === "1") return;
+  host.dataset.drillWired = "1";
+  host.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || event.target.closest("button, input, a")) return;
+    const td = event.target.closest("td[data-col]");
+    if (!td) return;
+    const row = Number(td.parentElement.dataset.row);
+    const col = Number(td.dataset.col);
+    if (event.shiftKey && drillSelection.anchor) {
+      drillSelection.focus = { row, col };
+    } else {
+      drillSelection.anchor = { row, col };
+      drillSelection.focus = { row, col };
+    }
+    drillSelection.dragging = true;
+    drillSelection.dragged = false;
+    applyDrillSelection();
+    drillTableElement()?.focus({ preventScroll: true });
+  });
+  host.addEventListener("pointermove", (event) => {
+    if (!drillSelection.dragging) return;
+    const td = event.target.closest("td[data-col]");
+    if (!td) return;
+    const row = Number(td.parentElement.dataset.row);
+    const col = Number(td.dataset.col);
+    if (drillSelection.focus?.row === row && drillSelection.focus?.col === col) return;
+    drillSelection.focus = { row, col };
+    drillSelection.dragged = true;
+    applyDrillSelection();
+  });
+  host.addEventListener("contextmenu", (event) => {
+    const rowHead = event.target.closest("th.flat-rownum");
+    const letterHead = event.target.closest("th.flat-letter");
+    if (rowHead) {
+      selectDrillRow(Number(rowHead.dataset.row), event.shiftKey);
+    } else if (letterHead) {
+      selectDrillColumn(Number(letterHead.dataset.col), event.shiftKey);
+    }
+    const td = event.target.closest("td[data-col]");
+    if (td) {
+      const row = Number(td.parentElement.dataset.row);
+      const col = Number(td.dataset.col);
+      const bounds = drillSelectionBounds();
+      const inside = bounds && row >= bounds.r1 && row <= bounds.r2
+        && col >= bounds.c1 && col <= bounds.c2;
+      if (!inside) selectDrillCell(row, col);
+    }
+    event.preventDefault();
+    hideDrillTip();
+    openDrillMenu(event.clientX, event.clientY);
+  });
+  host.addEventListener("keydown", async (event) => {
+    const mod = event.ctrlKey || event.metaKey;
+    const key = event.key.toLowerCase();
+    if (mod && key === "c") {
+      if (drillSelection.anchor) {
+        event.preventDefault();
+        await copyDrillSelection(true);
+      }
+    } else if (mod && key === "a") {
+      event.preventDefault();
+      selectAllDrillCells();
+    } else if (mod && key === "f") {
+      event.preventDefault();
+      const input = $("drill-search");
+      input?.focus();
+      input?.select();
+    } else if (event.key === "Escape") {
+      clearDrillSelection();
+      drillSelection.dragging = false;
+    } else if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key)) {
+      event.preventDefault();
+      const delta = {
+        ArrowUp: [-1, 0], ArrowDown: [1, 0],
+        ArrowLeft: [0, -1], ArrowRight: [0, 1],
+      }[event.key];
+      if (mod && drillTreeState.density === "flat") {
+        jumpDrillSelectionToEdge(delta[0], delta[1], event.shiftKey);
+      } else {
+        moveDrillSelection(delta[0], delta[1], event.shiftKey);
+      }
+    } else if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+      event.preventDefault();
+      const focus = drillSelection.focus;
+      const td = focus ? drillCell(focus.row, focus.col) : null;
+      const rect = td?.getBoundingClientRect() || drillTableElement()?.getBoundingClientRect();
+      if (rect) openDrillMenu(rect.left + 8, rect.bottom + 4);
+    }
+  });
+}
+
+function drillDefaultExpansionTargets(root) {
+  const policy = root?.default_expansion;
+  if (!policy?.enabled || !Array.isArray(policy.codes) || !policy.codes.length) {
+    return [];
+  }
+  const codes = new Set(policy.codes.map(String));
+  return (root.rows || []).filter((row) =>
+    row.has_children && row.code && codes.has(String(row.code)));
+}
+
+function drillAutoExpandPreference() {
+  try {
+    return localStorage.getItem(DRILL_AUTO_EXPAND_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+function syncDrillAutoExpand(root) {
+  const wrap = $("drill-auto-wrap");
+  const input = $("drill-auto-expand");
+  if (!wrap || !input) return;
+  const available = drillTreeState.density !== "flat"
+    && drillDefaultExpansionTargets(root).length > 0;
+  wrap.hidden = !available;
+  input.checked = available && drillAutoExpandPreference();
+}
+
+async function expandDrillDefaults(root, pageId) {
+  if (drillTreeState.density === "flat") return false;
+  const targets = drillDefaultExpansionTargets(root);
+  if (!targets.length) return false;
+  try {
+    for (const row of targets) {
+      const key = drillNodeKey(row.level, row.code);
+      if (!drillTreeState.children.has(key)) {
+        await loadDrillChildren(row);
+        if (pageId !== pageRequestId) return false;
+      }
+      drillTreeState.expanded.add(key);
+    }
+    return true;
+  } catch (err) {
+    if (pageId === pageRequestId) {
+      showToast(`Could not auto-expand ${targets.map((row) => row.name).join(", ")}: ${err.message}`);
+    }
+    return false;
+  }
+}
+
+async function loadHierarchyDrillPage() {
+  setLayout({ custom: true, fromTo: true });
+  const pageId = ++pageRequestId;
+  drillTreeState.query = "";
+  drillTreeState.expanded.clear();
+  drillTreeState.children.clear();
+  drillTreeState.loading.clear();
+  drillTreeState.sort = { key: "amount", dir: -1 };
+  drillTreeState.loadingAll = false;
+  drillFlatLoadPromise = null;
+  drillTreeState.flatPayload = null;
+  drillFlatState = null;
+  drillFlatResizeObserver?.disconnect();
+  drillFlatResizeObserver = null;
+  drillDisplaySnapshot = [];
+  $("custom-page").innerHTML = `<section class="card drill-report">
+    <div class="card-head"><div><h2>Hierarchy measures</h2>
+      <div class="card-sub" id="dgrid-sub"></div></div>
+      <div class="card-actions">
+        <button class="btn small" id="dgrid-csv" type="button">CSV</button>
+        <a class="btn small primary" id="dgrid-xlsb" href="#" title="Export the full hierarchy to XLSB in the styled report layout">XLSB</a>
+        <a class="btn small" id="dgrid-xlsb-simple" href="#" title="Export the full hierarchy to XLSB as a plain filterable table">XLSB simple</a>
+      </div>
+    </div>
+    <div class="drill-toolbar">
+      <input id="drill-search" class="drill-search" type="search"
+        placeholder="Find a region, branch or advisor" aria-label="Filter hierarchy">
+      <span class="drill-hint" id="drill-hint"></span>
+      <label class="drill-auto" id="drill-auto-wrap" hidden
+        title="Expand your region when this report opens; remembered in this browser">
+        <input id="drill-auto-expand" type="checkbox"> Auto-expand
+      </label>
+      <span class="drill-toolbar-spacer"></span>
+      <button class="btn small" id="drill-add-column" type="button"
+        aria-expanded="false" aria-controls="drill-column-form"
+        title="Add a column calculated in this browser">+ Column</button>
+      <div class="density-switch" role="group" aria-label="Row density" title="Table row density">
+        <button class="density-option" type="button" data-density="compact"
+          aria-pressed="true" title="Compact rows">Compact</button>
+        <button class="density-option" type="button" data-density="comfortable"
+          aria-pressed="false" title="Slightly looser rows">Comfortable</button>
+        <button class="density-option" type="button" data-density="flat"
+          aria-pressed="false" title="Excel-style sheet with row numbers, column letters and virtualised rows">Flat</button>
+      </div>
+      <button class="btn small" id="drill-expand" type="button">Expand all</button>
+      <button class="btn small" id="drill-collapse" type="button">Collapse all</button>
+    </div>
+    <form class="drill-column-form" id="drill-column-form"
+      aria-label="Add a custom column" hidden>
+      <div class="dcf-field dcf-name">
+        <label for="dcf-label">Column name</label>
+        <input id="dcf-label" maxlength="42" autocomplete="off" placeholder="Booked per plan">
+      </div>
+      <div class="dcf-field dcf-formula">
+        <label for="dcf-formula">Formula</label>
+        <input id="dcf-formula" maxlength="200" autocomplete="off" spellcheck="false"
+          placeholder="[Booked] / [Plan] * 100">
+        <div class="dcf-suggest" id="dcf-suggest" role="listbox"
+          aria-label="Available columns" hidden></div>
+      </div>
+      <div class="dcf-field">
+        <label for="dcf-insert">Insert column</label>
+        <select id="dcf-insert"><option value="">Choose…</option></select>
+      </div>
+      <div class="dcf-field">
+        <label for="dcf-fmt">Format</label>
+        <select id="dcf-fmt">
+          <option value="num">Number</option>
+          <option value="pct">Percent</option>
+          <option value="eur">EUR</option>
+          <option value="int">Integer</option>
+          <option value="tys">Thousands (tys, ÷ 1000)</option>
+        </select>
+      </div>
+      <div class="dcf-field dcf-dec">
+        <label for="dcf-decimals">Decimals</label>
+        <select id="dcf-decimals">
+          <option value="0">0</option><option value="1">1</option>
+          <option value="2" selected>2</option><option value="3">3</option>
+          <option value="4">4</option>
+        </select>
+      </div>
+      <div class="dcf-actions">
+        <button class="btn small" type="button" id="dcf-cancel">Cancel</button>
+        <button class="btn small primary" type="submit" id="dcf-submit">Add column</button>
+      </div>
+      <div class="dcf-help">Arithmetic on numeric columns:
+        <code>+ − × ÷ ( )</code>. Type <code>[</code> to pick a column, or use
+        Insert column. Example: <code>[Booked] / [Plan] * 100</code> with format
+        Percent. Calculated in this browser — XLSB exports keep the standard
+        columns, CSV includes them.</div>
+      <div class="dcf-preview" id="dcf-preview" aria-live="polite"></div>
+      <div class="dcf-error" id="dcf-error" role="alert" hidden></div>
+    </form>
+    <div class="table-wrap dgrid-wrap" id="dgrid"></div>
+    <footer class="drill-legend" aria-label="How to read this table">
+      <div class="drill-legend-head">
+        <span class="drill-legend-title">How to read</span>
+        <span class="drill-legend-hint">Booked ÷ Plan = attainment · amounts in EUR</span>
+      </div>
+      <div class="drill-legend-grid">
+        <p><span class="dstatus dstatus-good">On plan</span> ≥ 100% ·
+          <span class="dstatus dstatus-warning">Watch</span> 95–99.9% ·
+          <span class="dstatus dstatus-critical">Below plan</span> &lt; 95%.</p>
+        <p><b>Progress</b> repeats attainment as a battery gauge — the same
+          signal as the status colour, readable without relying on colour.</p>
+        <p><b>Share</b> is measured within the total in scope; <b>MoM</b>
+          compares the preceding period of the same length.</p>
+      </div>
+    </footer>
+    <div class="table-menu" id="drill-menu" role="menu" aria-label="Table actions" hidden>
+      <button type="button" role="menuitem" data-action="copy">Copy<span class="menu-shortcut">Ctrl+C</span></button>
+      <button type="button" role="menuitem" data-action="select-all">Select all<span class="menu-shortcut">Ctrl+A</span></button>
+      <div class="menu-sep" role="separator"></div>
+      <button type="button" role="menuitem" data-action="expand">Expand all</button>
+      <button type="button" role="menuitem" data-action="collapse">Collapse all</button>
+      <button type="button" role="menuitem" data-action="export-excel">Export to Excel</button>
+      <button type="button" role="menuitem" data-action="find">Find…<span class="menu-shortcut">Ctrl+F</span></button>
+      <div class="menu-sep" role="separator"></div>
+      <button type="button" role="menuitem" data-action="clear">Clear selection<span class="menu-shortcut">Esc</span></button>
+    </div>
+  </section>`;
+  document.querySelectorAll(".density-option").forEach((button) => {
+    button.addEventListener("click", () => setDrillDensity(button.dataset.density));
+  });
+  syncDrillDensityButtons();
+  ensureDrillDocumentListeners();
+  wireDrillMenu();
+  wireDrillColumnForm();
+  wireDrillInteractions();
+  $("drill-search").addEventListener("input", async (event) => {
+    drillTreeState.query = event.target.value;
+    if (drillTreeState.density !== "flat"
+        && event.target.value.trim().length >= 2) {
+      await expandDrillAll();
+    } else {
+      renderDrillTable();
+    }
+  });
+  $("drill-expand").addEventListener("click", () => expandDrillAll());
+  $("drill-collapse").addEventListener("click", () => collapseDrillAll());
+  $("dgrid-csv").addEventListener("click", () => downloadDrillCsv());
+  $("dgrid-xlsb").href = hierarchyExportUrl("xlsb", "report");
+  $("dgrid-xlsb-simple").href = hierarchyExportUrl("xlsb", "simple");
+  $("drill-auto-expand").addEventListener("change", async (event) => {
+    try {
+      localStorage.setItem(DRILL_AUTO_EXPAND_KEY, event.target.checked ? "on" : "off");
+    } catch { /* private mode */ }
+    if (!event.target.checked) return;
+    const root = drillTreeState.children.get("root");
+    if (!root) return;
+    const pageId = pageRequestId;
+    await expandDrillDefaults(root, pageId);
+    if (pageId === pageRequestId) renderDrillTable();
+  });
+  wireDrillScrollSnap();
+  try {
+    const payload = await fetchJSON(`/api/hierarchy-drill?${drillTreeParams("region", null)}`);
+    if (pageId !== pageRequestId) return;
+    drillTreeState.children.set("root", payload);
+    syncDrillAutoExpand(payload);
+    if (drillAutoExpandPreference()) {
+      // Fetch the first level before the first paint, so a region head sees
+      // the expanded hierarchy without a collapsed flash.
+      await expandDrillDefaults(payload, pageId);
+      if (pageId !== pageRequestId) return;
+    }
+    renderDrillTable();
+    if (drillTreeState.density === "flat") void loadDrillFlatLeaves();
+  } catch (err) {
+    if (pageId !== pageRequestId) return;
+    renderError($("dgrid"), `Could not load hierarchy: ${err.message}`,
+      () => loadHierarchyDrillPage());
+  }
+}
+
+async function loadDrillChildren(row, signal = null) {
+  const key = drillNodeKey(row.level, row.code);
+  const cached = drillTreeState.children.get(key);
+  if (cached) return cached;
+  const childLevel = row.level === "region" ? "branch" : "advisor";
+  const payload = await fetchJSON(
+    `/api/hierarchy-drill?${drillTreeParams(childLevel, row.code)}`,
+    signal ? { signal } : {});
+  drillTreeState.children.set(key, payload);
+  return payload;
+}
+
+function drillSortValue(row, key) {
+  if (key === "progress") return row.cells.attainment;
+  const custom = drillTreeState.customColumns.find((column) => column.id === key);
+  if (custom) return drillCustomValue(custom, row.cells);
+  return row.cells[key];
+}
+
+function flattenDrillRows() {
+  const root = drillTreeState.children.get("root");
+  if (!root) return [];
+  const sort = drillTreeState.sort;
+  const sortKey = sort.key;
+  const rows = [];
+  const arrange = (nodes) => {
+    const ordered = [...nodes];
+    if (sortKey) {
+      ordered.sort((a, b) => {
+        const va = drillSortValue(a, sortKey);
+        const vb = drillSortValue(b, sortKey);
+        if (va === null || va === undefined) return 1;
+        if (vb === null || vb === undefined) return -1;
+        if (typeof va === "number" && typeof vb === "number") return (va - vb) * sort.dir;
+        return String(va).localeCompare(String(vb)) * sort.dir;
+      });
+    }
+    return ordered;
+  };
+  const walk = (nodes, depth, parentKey) => {
+    for (const node of arrange(nodes)) {
+      const key = drillNodeKey(node.level, node.code);
+      rows.push({ ...node, depth, parentKey });
+      if (drillTreeState.expanded.has(key)) {
+        const child = drillTreeState.children.get(key);
+        if (child) walk(child.rows || [], depth + 1, key);
+      }
+    }
+  };
+  walk(root.rows || [], 0, "root");
+  return rows;
+}
+
+function filterDrillRows(rows) {
+  const query = drillTreeState.query.trim().toLowerCase();
+  if (!query) return rows;
+  const byKey = new Map(rows.map((row) => [drillNodeKey(row.level, row.code), row]));
+  const keep = new Set();
+  for (const row of rows) {
+    if (!`${row.name} ${row.code}`.toLowerCase().includes(query)) continue;
+    keep.add(drillNodeKey(row.level, row.code));
+    let parentKey = row.parentKey;
+    while (parentKey && parentKey !== "root") {
+      keep.add(parentKey);
+      parentKey = byKey.get(parentKey)?.parentKey || null;
+    }
+  }
+  return rows.filter((row) => keep.has(drillNodeKey(row.level, row.code)));
+}
+
+/* -------------------------------------------- flat mode: leaves, not groups */
+
+// Flat intentionally ignores the tree. It walks every cached child level and
+// keeps only nodes without children, so the sheet is one homogeneous list of
+// leaf rows (advisors in the demo) with no region/branch group rows.
+function flattenAllDrillRows() {
+  const root = drillTreeState.children.get("root");
+  if (!root) return [];
+  const rows = [];
+  const walk = (nodes, depth, parentKey) => {
+    for (const node of nodes) {
+      const key = drillNodeKey(node.level, node.code);
+      rows.push({ ...node, depth, parentKey });
+      const child = drillTreeState.children.get(key);
+      if (child) walk(child.rows || [], depth + 1, key);
+    }
+  };
+  walk(root.rows || [], 0, "root");
+  return rows;
+}
+
+function drillCachedHierarchyComplete() {
+  const root = drillTreeState.children.get("root");
+  if (!root) return false;
+  let complete = true;
+  const walk = (nodes) => {
+    for (const node of nodes) {
+      if (!node.has_children) continue;
+      const key = drillNodeKey(node.level, node.code);
+      const child = drillTreeState.children.get(key);
+      if (!child) { complete = false; return; }
+      walk(child.rows || []);
+      if (!complete) return;
+    }
+  };
+  walk(root.rows || []);
+  return complete;
+}
+
+function filterDrillFlatRows(rows, allNodes = flattenAllDrillRows()) {
+  const query = drillTreeState.query.trim().toLowerCase();
+  if (!query) return rows;
+  const byKey = new Map(allNodes.map((row) => [drillNodeKey(row.level, row.code), row]));
+  return rows.filter((row) => {
+    const parts = [row.name, row.code, row.subtitle, row.path];
+    let parentKey = row.parentKey;
+    const seen = new Set();
+    while (parentKey && parentKey !== "root" && !seen.has(parentKey)) {
+      seen.add(parentKey);
+      const parent = byKey.get(parentKey);
+      if (!parent) break;
+      parts.push(parent.name, parent.code);
+      parentKey = parent.parentKey;
+    }
+    return parts.filter(Boolean).join(" ").toLowerCase().includes(query);
+  });
+}
+
+// No sibling scope in Flat: the leaf list sorts globally by the chosen header.
+function sortDrillFlatRows(rows) {
+  const sort = drillTreeState.sort;
+  return [...rows].sort((a, b) => {
+    const va = drillSortValue(a, sort.key);
+    const vb = drillSortValue(b, sort.key);
+    if (va === null || va === undefined) return 1;
+    if (vb === null || vb === undefined) return -1;
+    if (typeof va === "number" && typeof vb === "number") {
+      return (va - vb) * sort.dir;
+    }
+    return String(va).localeCompare(String(vb)) * sort.dir;
+  });
+}
+
+// Entering Flat loads all levels once, four nodes at a time, entirely from the
+// existing per-level API and cache. Compact/Comfortable remain lazy.
+async function loadDrillFlatLeaves() {
+  if (drillFlatLoadPromise) return drillFlatLoadPromise;
+  const root = drillTreeState.children.get("root");
+  if (!root) return undefined;
+  if (drillTreeState.flatPayload) {
+    if (drillTreeState.loadingAll) {
+      drillTreeState.loadingAll = false;
+      if (drillTreeState.density === "flat") renderDrillTable();
+    }
+    return undefined;
+  }
+  if (drillCachedHierarchyComplete()) {
+    if (drillTreeState.loadingAll) {
+      drillTreeState.loadingAll = false;
+      if (drillTreeState.density === "flat") renderDrillTable();
+    }
+    return undefined;
+  }
+  const pageId = pageRequestId;
+  drillTreeState.loadingAll = true;
+  if (drillTreeState.density === "flat") renderDrillTable();
+  drillFlatLoadPromise = (async () => {
+    try {
+      const payload = await fetchJSON(
+        `/api/hierarchy-drill/flat?${drillFlatParams()}`);
+      if (pageId !== pageRequestId) return;
+      drillTreeState.flatPayload = payload;
+      return;
+    } catch {
+      // If the bulk endpoint is unavailable, fall back to the cached
+      // one-level API instead of leaving Flat empty.
+    }
+    const queue = [...(root.rows || [])];
+    while (queue.length) {
+      const batch = queue.splice(0, 4);
+      const lists = await Promise.all(batch.map(async (row) => {
+        if (!row.has_children) return [];
+        const key = drillNodeKey(row.level, row.code);
+        const payload = drillTreeState.children.get(key)
+          || await loadDrillChildren(row);
+        return payload.rows || [];
+      }));
+      if (pageId !== pageRequestId) return;
+      for (const list of lists) queue.push(...list);
+    }
+  })();
+  try {
+    await drillFlatLoadPromise;
+  } catch (err) {
+    if (pageId === pageRequestId) {
+      showNotice(`Could not load all hierarchy rows: ${err.message}`);
+    }
+  } finally {
+    drillFlatLoadPromise = null;
+    drillTreeState.loadingAll = false;
+    if (pageId === pageRequestId && drillTreeState.density === "flat") {
+      renderDrillTable();
+    }
+  }
+  return undefined;
+}
+
+
+// Fixed geometry for the Excel-like flat mode. The body is windowed, so these
+// numbers must match the CSS exactly; nothing in flat mode has a variable
+// row height.
+const DRILL_FLAT_ROW_HEIGHT = 21;
+const DRILL_FLAT_HEADER_HEIGHT = 38;
+const DRILL_FLAT_OVERSCAN = 10;
+let drillDisplaySnapshot = [];
+let drillFlatState = null;
+let drillFlatFrame = 0;
+let drillFlatResizeObserver = null;
+let drillFlatLoadPromise = null;
+
+function buildDrillDisplayRows(root, rows, includeTotal = true) {
+  const display = [];
+  if (includeTotal && root?.total?.cells) {
+    display.push({
+      level: "total", code: "__total__", name: "Total in scope",
+      cells: root.total.cells, total: true, depth: 0, subtitle: "",
+    });
+  }
+  display.push(...rows);
+  return display;
+}
+
+function drillCopyValue(column, cells, row) {
+  if (!cells) return "";
+  if (column.fmt === "status") {
+    return DRILL_STATUS_LABELS[cells[column.key]] || "—";
+  }
+  if (column.key === "name") {
+    return [cells[column.key], row?.subtitle].filter(Boolean).join(" ");
+  }
+  if (column.custom) {
+    let value = drillCustomValue(column, cells);
+    if (value === null) return "";
+    if (column.fmt === "tys") value /= 1000;
+    return String(Number(value.toFixed(6)));
+  }
+  if (column.fmt === "progress") {
+    const value = cells.attainment;
+    return value === null || value === undefined ? "" : String(value);
+  }
+  const value = cells[column.key];
+  return value === null || value === undefined ? "" : String(value);
+}
+
+function buildDrillCell(column, cells, row, columnIndex) {
+  const td = document.createElement("td");
+  td.dataset.col = String(columnIndex);
+  td.dataset.fmt = column.fmt;
+  const value = cells ? cells[column.key] : null;
+  if (column.fmt === "status") {
+    const label = DRILL_STATUS_LABELS[value] || "—";
+    const pill = document.createElement("span");
+    pill.className = `dstatus dstatus-${value || "neutral"}`;
+    pill.textContent = label;
+    td.appendChild(pill);
+  } else if (column.key === "name" && row) {
+    td.className = "dgrid-name";
+    if (drillTreeState.density === "flat") {
+      // Flat has no hierarchy levels to indent; every row is a leaf.
+      td.style.paddingLeft = "6px";
+    } else {
+      td.style.paddingLeft = `${4 + row.depth * 13}px`;
+      if (row.has_children) {
+        td.classList.add("is-expandable");
+        td.title = "Click to expand or collapse; drag to select cells";
+        td.addEventListener("click", (event) => {
+          if (event.detail > 1 || event.shiftKey || event.ctrlKey
+              || event.metaKey || drillSelection.dragged) return;
+          event.stopPropagation();
+          toggleDrillRow(row);
+        });
+        const toggle = document.createElement("button");
+        toggle.type = "button";
+        toggle.className = "drill-chevron"
+          + (drillTreeState.expanded.has(drillNodeKey(row.level, row.code)) ? " open" : "");
+        toggle.setAttribute("aria-expanded",
+          String(drillTreeState.expanded.has(drillNodeKey(row.level, row.code))));
+        toggle.setAttribute("aria-label",
+          `${drillTreeState.expanded.has(drillNodeKey(row.level, row.code)) ? "Collapse" : "Expand"} ${row.name}`);
+        toggle.addEventListener("click", (event) => {
+          event.stopPropagation();
+          toggleDrillRow(row);
+        });
+        td.appendChild(toggle);
+      } else {
+        const spacer = document.createElement("span");
+        spacer.className = "drill-chevron drill-leaf";
+        td.appendChild(spacer);
+      }
+    }
+    const name = document.createElement("span");
+    name.className = "drill-name";
+    name.textContent = value ?? "";
+    td.appendChild(name);
+    if (row.subtitle) {
+      const detail = document.createElement("small");
+      detail.textContent = row.subtitle;
+      td.appendChild(detail);
+    }
+  } else if (column.key === "code" && row) {
+    td.className = "dgrid-code";
+    td.textContent = value ?? "";
+  } else if (column.custom) {
+    const numeric = cells ? drillCustomValue(column, cells) : null;
+    td.className = "num";
+    if (numeric !== null && numeric < 0) td.classList.add("neg");
+    td.textContent = formatDrillCustomValue(numeric, column);
+  } else if (column.fmt === "progress") {
+    td.className = "num dgrid-progress";
+    const pct = cells ? cells.attainment : null;
+    const numeric = pct === null || pct === undefined ? null : Number(pct);
+    const width = numeric === null ? 0 : Math.max(0, Math.min(100, numeric));
+    const wrap = document.createElement("span");
+    wrap.className = "dprogress";
+    const number = document.createElement("b");
+    number.textContent = numeric === null ? "—" : decimalFormatter(1).format(numeric);
+    const battery = document.createElement("span");
+    battery.className = "dbattery" + (numeric !== null && numeric >= 100 ? " is-complete" : "");
+    battery.setAttribute("role", "img");
+    battery.setAttribute("aria-label", numeric === null
+      ? "No plan to compare"
+      : `Plan progress ${numeric.toFixed(1)} percent`);
+    const fill = document.createElement("i");
+    fill.style.width = `${width}%`;
+    battery.appendChild(fill);
+    wrap.append(number, battery);
+    td.appendChild(wrap);
+    if (numeric !== null && numeric < 0) td.classList.add("neg");
+  } else {
+    td.className = column.fmt === "str" ? "" : "num";
+    if (typeof value === "number" && value < 0) td.classList.add("neg");
+    td.textContent = formatDrillValue(value, column.fmt);
+  }
+  td.dataset.copy = drillCopyValue(column, cells, row);
+  return td;
+}
+
+function drillColumnWidth(column) {
+  if (column.key === "code") return 64;
+  if (column.key === "name") return 230;
+  if (column.custom) return 112;
+  if (column.fmt === "status") return 96;
+  if (column.fmt === "progress") return 88;
+  if (column.fmt === "eur") return 104;
+  if (column.fmt === "pct") return 96;
+  return 86;
+}
+
+function drillColumnLetter(index) {
+  let value = index + 1;
+  let label = "";
+  while (value > 0) {
+    const remainder = (value - 1) % 26;
+    label = String.fromCharCode(65 + remainder) + label;
+    value = Math.floor((value - 1) / 26);
+  }
+  return label;
+}
+
+function buildDrillHeaderCell(column) {
+  const th = document.createElement("th");
+  th.scope = "col";
+  th.className = column.fmt === "str" ? "" : "num";
+  th.dataset.columnKey = column.key;
+  th.textContent = drillColumnHeader(column);
+  if (column.custom) {
+    th.classList.add("dgrid-custom-head");
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "drill-col-remove";
+    remove.textContent = "×";
+    remove.title = `Remove the custom column “${column.label}”`;
+    remove.setAttribute("aria-label", `Remove the custom column ${column.label}`);
+    remove.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      removeDrillCustomColumn(column.id);
+    });
+    th.appendChild(remove);
+  }
+  if (column.description || column.custom) {
+    const description = column.custom
+      ? `= ${column.formula}. Calculated in this browser from the visible `
+        + "hierarchy values; CSV includes it, XLSB exports do not."
+      : column.description;
+    th.setAttribute("aria-label", `${column.label}. ${description}`);
+    bindDrillTip(th, description);
+  }
+  if (column.fmt !== "status") {
+    const sort = drillTreeState.sort;
+    const arrow = document.createElement("span");
+    arrow.className = "arrow";
+    arrow.textContent = sort.key === column.key
+      ? (sort.dir === 1 ? " ▲" : " ▼") : "";
+    th.appendChild(arrow);
+    th.addEventListener("click", () => {
+      const current = drillTreeState.sort;
+      drillTreeState.sort = {
+        key: column.key,
+        dir: current.key === column.key ? -current.dir : -1,
+      };
+      renderDrillTable();
+    });
+  }
+  return th;
+}
+
+
+function renderDrillTable() {
+  const host = $("dgrid");
+  const root = drillTreeState.children.get("root");
+  if (!host || !root) return;
+  const scrollTop = host.scrollTop;
+  const scrollLeft = host.scrollLeft;
+  const flat = drillTreeState.density === "flat";
+  let allRows;
+  let rows;
+  if (flat) {
+    if (drillTreeState.flatPayload) {
+      allRows = drillTreeState.flatPayload.rows.map((row) => ({
+        ...row, depth: 0, parentKey: "root",
+      }));
+      rows = sortDrillFlatRows(filterDrillFlatRows(allRows, []));
+    } else {
+      const allNodes = flattenAllDrillRows();
+      allRows = allNodes.filter((row) => !row.has_children);
+      rows = sortDrillFlatRows(filterDrillFlatRows(allRows, allNodes));
+    }
+  } else {
+    allRows = flattenDrillRows();
+    rows = filterDrillRows(allRows);
+  }
+  const columns = drillColumns();
+  drillDisplaySnapshot = buildDrillDisplayRows(root, rows, !flat);
+  const customCount = drillTreeState.customColumns.length;
+  const groups = (root.groups || []).map((group) => ({ ...group }));
+  if (groups.length) {
+    groups[groups.length - 1].span += DRILL_EXTRA_COLUMNS.length;
+  } else {
+    groups.push({
+      label: "Assessment", start: 0, span: columns.length - customCount,
+      description: "Hierarchy measures.",
+    });
+  }
+  if (customCount) {
+    groups.push({
+      label: "Custom", start: groups.reduce((sum, group) => sum + group.span, 0),
+      span: customCount,
+      description: "Columns you calculate in this browser from the visible "
+        + "hierarchy values. They are not sent to the server and do not change "
+        + "the XLSB exports.",
+    });
+  }
+  clearDrillSelection(false);
+  hideDrillTip();
+  host.innerHTML = "";
+  drillFlatState = null;
+  if (flat) {
+    renderDrillFlatTable(host, root, columns, scrollTop, scrollLeft);
+    updateDrillSummary(root, rows, allRows);
+    return;
+  }
+
+  const table = document.createElement("table");
+  table.className = "grid dgrid-table drill-table"
+    + (drillTreeState.density === "comfortable" ? " is-comfortable" : "");
+  table.tabIndex = 0;
+  table.setAttribute("aria-label",
+    "Hierarchy measures. Drag across cells to select, then Ctrl+C to copy.");
+  const thead = document.createElement("thead");
+  const groupRow = document.createElement("tr");
+  groupRow.className = "dgrid-group-row";
+  for (const group of groups) {
+    const th = document.createElement("th");
+    th.colSpan = group.span;
+    th.className = group.start === 0 ? "" : "num";
+    th.textContent = group.label;
+    th.dataset.columnKey = `group:${group.label}`;
+    if (group.description) th.setAttribute("aria-label", group.description);
+    bindDrillTip(th, group.description);
+    groupRow.appendChild(th);
+  }
+  const colRow = document.createElement("tr");
+  colRow.className = "dgrid-col-row";
+  columns.forEach((column) => {
+    colRow.appendChild(buildDrillHeaderCell(column));
+  });
+  thead.append(groupRow, colRow);
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+  const appendCells = (tr, cells, row) => {
+    columns.forEach((column, columnIndex) => {
+      tr.appendChild(buildDrillCell(column, cells, row, columnIndex));
+    });
+  };
+
+  let renderedRow = 0;
+  if (root.total && root.total.cells) {
+    const tr = document.createElement("tr");
+    tr.className = "drill-total";
+    tr.dataset.row = String(renderedRow);
+    renderedRow += 1;
+    appendCells(tr, root.total.cells, null);
+    tbody.appendChild(tr);
+  }
+  for (const row of rows) {
+    const tr = document.createElement("tr");
+    const key = drillNodeKey(row.level, row.code);
+    tr.className = `drill-row drill-row-${row.level}`;
+    tr.dataset.row = String(renderedRow);
+    renderedRow += 1;
+    if (drillTreeState.expanded.has(key)) tr.classList.add("is-expanded");
+    if (drillTreeState.loading.has(key)) tr.classList.add("is-loading");
+    tr.dataset.key = key;
+    appendCells(tr, row.cells, row);
+    tbody.appendChild(tr);
+  }
+  if (!rows.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = columns.length;
+    td.className = "empty";
+    td.textContent = drillTreeState.query
+      ? "No hierarchy member matches the filter."
+      : "No members in your scope.";
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  host.appendChild(table);
+  host.scrollTop = scrollTop;
+  host.scrollLeft = scrollLeft;
+  updateDrillSummary(root, rows, allRows);
+}
+
+function updateDrillSummary(root, rows, allRows) {
+  const period = `${monthLabel(root.period.from)} – ${monthLabel(root.period.to)}`;
+  let sub = `${rows.length} of ${allRows.length} rows · ${period}`;
+  if (root.reporting_context && root.reporting_context.as_of) {
+    sub += ` · as of ${root.reporting_context.as_of}`;
+  }
+  if (drillTreeState.density === "flat" && drillTreeState.loadingAll) {
+    sub = `loading all leaf rows… · ${period}`;
+  }
+  $("dgrid-sub").textContent = sub + scopeNote();
+  if (drillTreeState.density === "flat") {
+    $("drill-hint").textContent = drillTreeState.query
+      ? `filtered · ${rows.length} leaf rows`
+      : `${rows.length} leaf rows`;
+  } else {
+    $("drill-hint").textContent = drillTreeState.query
+      ? `filtered · ${drillTreeState.expanded.size} expanded`
+      : `${drillTreeState.expanded.size} expanded`;
+  }
+}
+
+/* ------------------------------------------ Excel-style flat/virtual table */
+
+function renderDrillFlatTable(host, root, columns, scrollTop, scrollLeft) {
+  const table = document.createElement("table");
+  table.className = "grid dgrid-table drill-table is-flat";
+  table.tabIndex = 0;
+  table.setAttribute("aria-label",
+    "Excel-style hierarchy measures. Row numbers and column letters select " +
+    "whole rows or columns; drag across cells and press Ctrl+C to copy.");
+
+  const colgroup = document.createElement("colgroup");
+  const gutter = document.createElement("col");
+  gutter.style.width = "42px";
+  colgroup.appendChild(gutter);
+  columns.forEach((column) => {
+    const col = document.createElement("col");
+    col.style.width = `${drillColumnWidth(column)}px`;
+    colgroup.appendChild(col);
+  });
+  table.appendChild(colgroup);
+
+  const thead = document.createElement("thead");
+  const letterRow = document.createElement("tr");
+  letterRow.className = "flat-letter-row";
+  const corner = document.createElement("th");
+  corner.className = "flat-corner";
+  corner.scope = "col";
+  corner.title = "Select all cells";
+  corner.setAttribute("aria-label", "Select all cells");
+  corner.addEventListener("click", () => selectAllDrillCells());
+  letterRow.appendChild(corner);
+  columns.forEach((column, index) => {
+    const th = document.createElement("th");
+    th.className = "flat-letter";
+    th.scope = "col";
+    th.dataset.col = String(index);
+    th.textContent = drillColumnLetter(index);
+    th.title = `Select column ${drillColumnLetter(index)} · ${drillColumnHeader(column)}`;
+    th.addEventListener("click", (event) => {
+      event.preventDefault();
+      selectDrillColumn(index, event.shiftKey);
+    });
+    if (column.key === "code") th.classList.add("flat-pin-code");
+    if (column.key === "name") th.classList.add("flat-pin-name");
+    letterRow.appendChild(th);
+  });
+
+  const colRow = document.createElement("tr");
+  colRow.className = "dgrid-col-row";
+  const gutterHead = document.createElement("th");
+  gutterHead.className = "flat-gutter-head";
+  gutterHead.scope = "col";
+  colRow.appendChild(gutterHead);
+  columns.forEach((column) => {
+    const th = buildDrillHeaderCell(column);
+    if (column.key === "code") th.classList.add("flat-pin-code");
+    if (column.key === "name") th.classList.add("flat-pin-name");
+    colRow.appendChild(th);
+  });
+  thead.append(letterRow, colRow);
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+  table.appendChild(tbody);
+  host.appendChild(table);
+  host.scrollTop = scrollTop;
+  host.scrollLeft = scrollLeft;
+
+  drillFlatState = {
+    host, table, tbody, columns, rowCount: drillDisplaySnapshot.length,
+    start: -1, end: -1, empty: false,
+  };
+  renderDrillFlatBody(true);
+  // The wrapper is content-sized until enough rows exist (and the card can
+  // finish layout after a filter or Expand all), so re-window on resize.
+  drillFlatResizeObserver?.disconnect();
+  if (typeof ResizeObserver !== "undefined") {
+    drillFlatResizeObserver = new ResizeObserver(() => {
+      if (drillTreeState.density === "flat" && drillFlatState?.host === host) {
+        renderDrillFlatBody(false);
+      }
+    });
+    drillFlatResizeObserver.observe(host);
+  } else {
+    requestAnimationFrame(() => {
+      if (drillFlatState?.host === host) renderDrillFlatBody(false);
+    });
+  }
+}
+
+function buildDrillFlatSpacer(height, columnCount) {
+  const tr = document.createElement("tr");
+  tr.className = "flat-spacer";
+  tr.setAttribute("aria-hidden", "true");
+  const td = document.createElement("td");
+  td.colSpan = columnCount;
+  td.style.height = `${Math.max(0, height)}px`;
+  tr.appendChild(td);
+  return tr;
+}
+
+function buildDrillFlatRow(item, rowIndex, columns) {
+  const tr = document.createElement("tr");
+  tr.dataset.row = String(rowIndex);
+  if (item.total) {
+    tr.className = "drill-total";
+  } else {
+    tr.className = `drill-row drill-row-${item.level}`;
+    const key = drillNodeKey(item.level, item.code);
+    tr.dataset.key = key;
+    if (drillTreeState.expanded.has(key)) tr.classList.add("is-expanded");
+    if (drillTreeState.loading.has(key)) tr.classList.add("is-loading");
+  }
+  const gutter = document.createElement("th");
+  gutter.className = "flat-rownum";
+  gutter.scope = "row";
+  gutter.dataset.row = String(rowIndex);
+  gutter.textContent = String(rowIndex + 1);
+  gutter.title = `Select row ${rowIndex + 1}`;
+  gutter.setAttribute("aria-label", `Select row ${rowIndex + 1}`);
+  gutter.addEventListener("click", (event) => {
+    event.preventDefault();
+    selectDrillRow(rowIndex, event.shiftKey);
+  });
+  tr.appendChild(gutter);
+  columns.forEach((column, columnIndex) => {
+    tr.appendChild(buildDrillCell(column, item.cells,
+      item.total ? null : item, columnIndex));
+  });
+  return tr;
+}
+
+// Render only the rows in the scroll window plus a small overscan. Spacer rows
+// keep the native scrollbar honest, so filtering, selection and keyboard
+// navigation behave exactly as they do on a fully mounted table.
+function renderDrillFlatBody(force = false) {
+  const state = drillFlatState;
+  if (!state) return;
+  const { host, tbody, columns, rowCount } = state;
+  if (!rowCount) {
+    if (!force && state.empty) return;
+    state.empty = true;
+    state.start = 0;
+    state.end = 0;
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = columns.length + 1;
+    td.className = "empty";
+    td.textContent = drillTreeState.loadingAll
+      ? "Loading all leaf rows…"
+      : (drillTreeState.query
+        ? "No hierarchy member matches the filter."
+        : "No members in your scope.");
+    tr.appendChild(td);
+    tbody.replaceChildren(tr);
+    return;
+  }
+  state.empty = false;
+  const scrollTop = Math.max(0, host.scrollTop);
+  const viewport = Math.max(DRILL_FLAT_ROW_HEIGHT,
+    host.clientHeight - DRILL_FLAT_HEADER_HEIGHT);
+  const first = Math.min(rowCount - 1,
+    Math.floor(scrollTop / DRILL_FLAT_ROW_HEIGHT));
+  const visible = Math.ceil(viewport / DRILL_FLAT_ROW_HEIGHT);
+  const start = Math.max(0, first - DRILL_FLAT_OVERSCAN);
+  const end = Math.min(rowCount, first + visible + DRILL_FLAT_OVERSCAN);
+  if (!force && start === state.start && end === state.end) {
+    if (drillSelection.anchor) applyDrillSelection();
+    return;
+  }
+  state.start = start;
+  state.end = end;
+  const fragment = document.createDocumentFragment();
+  if (start > 0) {
+    fragment.appendChild(buildDrillFlatSpacer(
+      start * DRILL_FLAT_ROW_HEIGHT, columns.length + 1));
+  }
+  for (let row = start; row < end; row += 1) {
+    fragment.appendChild(buildDrillFlatRow(
+      drillDisplaySnapshot[row], row, columns));
+  }
+  if (end < rowCount) {
+    fragment.appendChild(buildDrillFlatSpacer(
+      (rowCount - end) * DRILL_FLAT_ROW_HEIGHT, columns.length + 1));
+  }
+  tbody.replaceChildren(fragment);
+  applyDrillSelection();
+}
+
+function scheduleDrillFlatBody() {
+  if (drillTreeState.density !== "flat" || !drillFlatState) return;
+  if (drillFlatFrame) return;
+  drillFlatFrame = requestAnimationFrame(() => {
+    drillFlatFrame = 0;
+    renderDrillFlatBody(false);
+  });
+}
+
+function ensureDrillCellVisible(row, col) {
+  if (drillTreeState.density !== "flat" || !drillFlatState) return false;
+  const state = drillFlatState;
+  if (!state.rowCount) return false;
+  const host = state.host;
+  const rowTop = row * DRILL_FLAT_ROW_HEIGHT;
+  const rowBottom = rowTop + DRILL_FLAT_ROW_HEIGHT;
+  const viewTop = host.scrollTop + DRILL_FLAT_HEADER_HEIGHT;
+  const viewBottom = host.scrollTop + host.clientHeight;
+  let moved = false;
+  if (rowTop < viewTop) {
+    host.scrollTop = Math.max(0, rowTop - DRILL_FLAT_HEADER_HEIGHT);
+    moved = true;
+  } else if (rowBottom > viewBottom) {
+    host.scrollTop = Math.max(0, rowBottom - host.clientHeight);
+    moved = true;
+  }
+  if (moved || row < state.start || row >= state.end) {
+    renderDrillFlatBody(true);
+  }
+  return moved;
+}
+
+function selectDrillRow(row, extend = false) {
+  const columnCount = drillColumns().length;
+  const rowCount = drillDisplaySnapshot.length;
+  if (!columnCount || !rowCount) return;
+  const target = Math.max(0, Math.min(rowCount - 1, row));
+  const anchorRow = extend && drillSelection.anchor
+    ? drillSelection.anchor.row : target;
+  drillSelection.anchor = { row: Math.min(anchorRow, target), col: 0 };
+  drillSelection.focus = {
+    row: Math.max(anchorRow, target), col: columnCount - 1,
+  };
+  applyDrillSelection();
+  drillTableElement()?.focus({ preventScroll: true });
+}
+
+function selectDrillColumn(column, extend = false) {
+  const columnCount = drillColumns().length;
+  const rowCount = drillDisplaySnapshot.length;
+  if (!columnCount || !rowCount) return;
+  const target = Math.max(0, Math.min(columnCount - 1, column));
+  const anchorColumn = extend && drillSelection.anchor
+    ? drillSelection.anchor.col : target;
+  drillSelection.anchor = {
+    row: 0, col: Math.min(anchorColumn, target),
+  };
+  drillSelection.focus = {
+    row: rowCount - 1, col: Math.max(anchorColumn, target),
+  };
+  applyDrillSelection();
+  drillTableElement()?.focus({ preventScroll: true });
+}
+
+function wireDrillScrollSnap() {
+  const host = $("dgrid");
+  if (!host || host.dataset.snapWired === "1") return;
+  host.dataset.snapWired = "1";
+  let timer = null;
+  host.addEventListener("scroll", () => {
+    scheduleDrillFlatBody();
+    if (drillTreeState.density === "flat") return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => snapDrillScroll(host), 140);
+  }, { passive: true });
+}
+
+// Snap horizontal scrolling to column boundaries so a partially hidden
+// column never leaves half a header or half a number against the pinned edge.
+function snapDrillScroll(host) {
+  if (drillTreeState.density === "flat") return;
+  const table = host.querySelector("table.drill-table");
+  if (!table) return;
+  const cells = [...table.querySelectorAll("thead .dgrid-col-row th")];
+  if (cells.length < 4) return;
+  const max = host.scrollWidth - host.clientWidth;
+  if (max <= 1) return;
+  const sticky = cells[0].offsetWidth + cells[1].offsetWidth;
+  const boundaries = [0];
+  let cumulative = sticky;
+  for (let i = 2; i < cells.length; i += 1) {
+    boundaries.push(Math.min(max, cumulative - sticky));
+    cumulative += cells[i].offsetWidth;
+  }
+  boundaries.push(max);
+  const current = host.scrollLeft;
+  const target = boundaries.reduce((best, value) =>
+    Math.abs(value - current) < Math.abs(best - current) ? value : best, boundaries[0]);
+  if (Math.abs(target - current) > 1) host.scrollLeft = target;
+}
+
+async function toggleDrillRow(row) {
+  if (!row.has_children) return;
+  const key = drillNodeKey(row.level, row.code);
+  if (drillTreeState.expanded.has(key)) {
+    cancelDrillExpansion();
+    drillTreeState.expanded.delete(key);
+    renderDrillTable();
+    return;
+  }
+  if (drillTreeState.children.has(key)) {
+    drillTreeState.expanded.add(key);
+    renderDrillTable();
+    return;
+  }
+  const pageId = pageRequestId;
+  drillTreeState.loading.add(key);
+  renderDrillTable();
+  try {
+    await loadDrillChildren(row);
+    if (pageId !== pageRequestId) return;
+    drillTreeState.expanded.add(key);
+  } catch (err) {
+    showToast(`Could not expand ${row.name}: ${err.message}`);
+  } finally {
+    drillTreeState.loading.delete(key);
+    if (pageId === pageRequestId) renderDrillTable();
+  }
+}
+
+// Fallback for a backend without the bulk tree endpoint: load children one
+// level at a time. Kept for compatibility; the normal path fetches once.
+async function expandDrillAllBatched(controller, cancelled) {
+  for (let pass = 0; pass < 2; pass += 1) {
+    if (cancelled()) return;
+    const rows = flattenDrillRows();
+    const pending = rows.filter((row) => row.has_children
+      && !drillTreeState.expanded.has(drillNodeKey(row.level, row.code))
+      && !drillTreeState.children.has(drillNodeKey(row.level, row.code)));
+    if (!pending.length) break;
+    for (let i = 0; i < pending.length; i += 4) {
+      await Promise.all(pending.slice(i, i + 4)
+        .map((row) => loadDrillChildren(row, controller.signal)));
+      if (cancelled()) return;
+    }
+    for (const row of pending) {
+      drillTreeState.expanded.add(drillNodeKey(row.level, row.code));
+    }
+    renderDrillTable();
+  }
+  if (cancelled()) return;
+  for (const row of flattenDrillRows()) {
+    if (row.has_children) {
+      drillTreeState.expanded.add(drillNodeKey(row.level, row.code));
+    }
+  }
+  renderDrillTable();
+}
+
+async function expandDrillAll() {
+  if (drillTreeState.density === "flat") return;
+  const pageId = pageRequestId;
+  drillTreeState.expandController?.abort();
+  const run = ++drillTreeState.expandRun;
+  const controller = new AbortController();
+  drillTreeState.expanding = true;
+  drillTreeState.expandController = controller;
+  syncDrillDensityButtons();
+  const cancelled = () => run !== drillTreeState.expandRun
+    || pageId !== pageRequestId;
+  try {
+    // One bulk request replaces the old 48 level requests; every level request
+    // rebuilt the 190k-row aggregation and made Expand all take tens of seconds.
+    const tree = await fetchJSON(
+      `/api/hierarchy-drill/tree?${drillFlatParams()}`,
+      { signal: controller.signal });
+    if (cancelled()) return;
+    for (const [key, payload] of Object.entries(tree.levels || {})) {
+      drillTreeState.children.set(key, payload);
+    }
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const row of flattenDrillRows()) {
+        const key = drillNodeKey(row.level, row.code);
+        if (row.has_children && !drillTreeState.expanded.has(key)) {
+          drillTreeState.expanded.add(key);
+          changed = true;
+        }
+      }
+    }
+    renderDrillTable();
+  } catch (err) {
+    if (err?.name === "AbortError") return;
+    try {
+      await expandDrillAllBatched(controller, cancelled);
+    } catch (batchErr) {
+      if (batchErr?.name !== "AbortError" && run === drillTreeState.expandRun) {
+        showToast(`Could not expand the hierarchy: ${batchErr.message}`);
+      }
+    }
+  } finally {
+    if (run === drillTreeState.expandRun) {
+      drillTreeState.expanding = false;
+      drillTreeState.expandController = null;
+      syncDrillDensityButtons();
+    }
+  }
+}
+
+function collapseDrillAll() {
+  if (drillTreeState.density === "flat") return;
+  // Cancel a running Expand all first; otherwise its pending batches would
+  // re-add the nodes we are about to collapse (the old code could look stuck
+  // for the whole expansion, tens of seconds on a cold cache).
+  cancelDrillExpansion();
+  drillTreeState.expanded.clear();
+  drillTreeState.query = "";
+  if ($("drill-search")) $("drill-search").value = "";
+  renderDrillTable();
+}
+
+function downloadDrillCsv() {
+  const root = drillTreeState.children.get("root");
+  if (!root) return;
+  // Custom columns are browser-only but the CSV is generated here too, so it
+  // can carry them; the server-side XLSB keeps the standard shape.
+  const columns = [...(root.columns || []), ...drillCustomColumnSpecs()];
+  const drillFlat = drillTreeState.density === "flat";
+  const rows = drillFlat
+    ? drillDisplaySnapshot.filter((row) => !row.total)
+    : filterDrillRows(flattenDrillRows());
+  const escape = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+  const rawValue = (cells, column) => {
+    if (!column.custom) return cells[column.key];
+    const value = drillCustomValue(column, cells);
+    if (value === null) return "";
+    return column.fmt === "tys" ? Number((value / 1000).toFixed(6)) : value;
+  };
+  const lines = [["Level", ...columns.map((column) => drillColumnHeader(column))]
+    .map(escape).join(",")];
+  if (!drillFlat && root.total && root.total.cells) {
+    lines.push(["Total", ...columns.map((column) =>
+      rawValue(root.total.cells, column))].map(escape).join(","));
+  }
+  for (const row of rows) {
+    lines.push([DRILL_LEVEL_NAMES[row.level] || row.level,
+      ...columns.map((column) => rawValue(row.cells, column))].map(escape).join(","));
+  }
+  const blob = new Blob([lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `hierarchy-${state.asOf || "snapshot"}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
 
 async function loadLeaguePage(level = "advisor") {
@@ -1453,7 +3958,7 @@ function renderLeagueTop3(payload) {
     codeEl.textContent = `Rank ${i + 1}`;
     const valueEl = document.createElement("div");
     valueEl.className = "comparison-value";
-    valueEl.textContent = `${Number(row[iScore]).toFixed(2)} pts`;
+    valueEl.textContent = `${formatNumber(Number(row[iScore]), 2)} pts`;
     const nameEl = document.createElement("div");
     nameEl.className = "card-sub";
     nameEl.textContent = String(row[iName]);
@@ -1483,6 +3988,449 @@ async function loadQualityPage() {
   } catch (err) {
     if (requestId !== pageRequestId) return;
     showNotice(`Could not load data quality: ${err.message}`);
+  }
+}
+
+/* ------------------------------------------------------- progress gallery */
+
+const PROGRESS_METHOD_KEY = "mis.progressMethod.v1";
+const PROGRESS_SAMPLES = [
+  { label: "Below plan", value: 82.6 },
+  { label: "Watch", value: 97.4 },
+  { label: "On plan", value: 104.8 },
+];
+
+const progressLabState = {
+  method: "battery",
+  rows: [],
+  total: null,
+};
+
+function progressLabNumeric(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+}
+
+function progressLabText(value) {
+  const numeric = progressLabNumeric(value);
+  return numeric === null ? "—" : `${decimalFormatter(1).format(numeric)}%`;
+}
+
+function progressLabTone(value) {
+  const numeric = progressLabNumeric(value);
+  if (numeric === null) return "neutral";
+  if (numeric >= 100) return "good";
+  if (numeric >= 95) return "warning";
+  return "critical";
+}
+
+function progressLabStatus(value) {
+  return DRILL_STATUS_LABELS[progressLabTone(value)] || "—";
+}
+
+function progressLabClamp(value, max = 100) {
+  const numeric = progressLabNumeric(value);
+  if (numeric === null) return 0;
+  return Math.max(0, Math.min(max, numeric));
+}
+
+function progressLabMethod(id) {
+  return PROGRESS_METHODS.find((method) => method.id === id) || PROGRESS_METHODS[0];
+}
+
+function progressLabWrap(methodId, value, plot, options = {}) {
+  const method = progressLabMethod(methodId);
+  const wrap = document.createElement("span");
+  wrap.className = `pg-visual pg-visual-${method.id} is-${progressLabTone(value)}`;
+  wrap.title = `${method.label}: ${progressLabText(value)} · ${progressLabStatus(value)}`;
+  if (options.withNumber === false) {
+    wrap.appendChild(plot);
+    return wrap;
+  }
+  plot.classList.add("pg-graphic");
+  plot.setAttribute("aria-hidden", "true");
+  const text = document.createElement("span");
+  text.className = "pg-value";
+  text.textContent = progressLabText(value);
+  wrap.append(plot, text);
+  return wrap;
+}
+
+// Each treatment is a small DOM renderer, so the gallery and the live table
+// share one definition. Add a method here and it appears in both places.
+const PROGRESS_METHODS = [
+  {
+    id: "battery", label: "Battery", tag: "Dense",
+    description: "Cell outline with a terminal cap; the fill is the percentage.",
+    bestFor: "Dense table cells and print.",
+    draw(value) {
+      const plot = document.createElement("span");
+      plot.className = "pg-battery-shell";
+      const fill = document.createElement("i");
+      fill.style.width = `${progressLabClamp(value)}%`;
+      plot.appendChild(fill);
+      return progressLabWrap("battery", value, plot);
+    },
+  },
+  {
+    id: "bar", label: "Solid bar", tag: "Linear",
+    description: "One filled track, clamped at 100%; the number keeps any over-target detail.",
+    bestFor: "Rankings and compact dashboards.",
+    draw(value) {
+      const plot = document.createElement("span");
+      plot.className = "pg-track";
+      const fill = document.createElement("i");
+      fill.style.width = `${progressLabClamp(value)}%`;
+      plot.appendChild(fill);
+      return progressLabWrap("bar", value, plot);
+    },
+  },
+  {
+    id: "segments", label: "Segmented bar", tag: "Stepped",
+    description: "Ten equal blocks. The fill follows the nearest completed tenth.",
+    bestFor: "Coarse bands and quick scanning.",
+    draw(value) {
+      const plot = document.createElement("span");
+      plot.className = "pg-segments";
+      const filled = Math.floor(progressLabClamp(value) / 10);
+      for (let index = 0; index < 10; index += 1) {
+        const block = document.createElement("i");
+        if (index < filled) block.className = "is-on";
+        plot.appendChild(block);
+      }
+      return progressLabWrap("segments", value, plot);
+    },
+  },
+  {
+    id: "dots", label: "Dot matrix", tag: "Discrete",
+    description: "Ten dots instead of a bar — a lighter mark that still shows position.",
+    bestFor: "Quiet status columns.",
+    draw(value) {
+      const plot = document.createElement("span");
+      plot.className = "pg-dots";
+      const filled = Math.floor(progressLabClamp(value) / 10);
+      for (let index = 0; index < 10; index += 1) {
+        const dot = document.createElement("i");
+        if (index < filled) dot.className = "is-on";
+        plot.appendChild(dot);
+      }
+      return progressLabWrap("dots", value, plot);
+    },
+  },
+  {
+    id: "signal", label: "Signal bars", tag: "Ranked",
+    description: "Four ascending bars; the lit count reads like a signal-strength icon.",
+    bestFor: "Rounded, non-numeric summaries.",
+    draw(value) {
+      const plot = document.createElement("span");
+      plot.className = "pg-signal";
+      const lit = Math.min(4, Math.floor(progressLabClamp(value) / 25));
+      for (let index = 0; index < 4; index += 1) {
+        const bar = document.createElement("i");
+        if (index < lit) bar.className = "is-on";
+        plot.appendChild(bar);
+      }
+      return progressLabWrap("signal", value, plot);
+    },
+  },
+  {
+    id: "ring", label: "Ring", tag: "Compact",
+    description: "A circular sweep around the cell; useful where height is limited.",
+    bestFor: "KPI tiles and card headers.",
+    draw(value) {
+      const plot = document.createElement("span");
+      plot.className = "pg-ring";
+      plot.innerHTML = `<svg viewBox="0 0 32 32" role="presentation">
+        <circle cx="16" cy="16" r="12" fill="none"
+          stroke="var(--panel-3)" stroke-width="4"/>
+        <circle cx="16" cy="16" r="12" fill="none"
+          stroke="var(--pg-color)" stroke-width="4" pathLength="100"
+          stroke-dasharray="${progressLabClamp(value)} 100"
+          stroke-linecap="round" transform="rotate(-90 16 16)"/>
+      </svg>`;
+      return progressLabWrap("ring", value, plot);
+    },
+  },
+  {
+    id: "gauge", label: "Gauge", tag: "Angular",
+    description: "A semi-circular arc; the same sweep as the ring with a wider footprint.",
+    bestFor: "Headline KPIs and summary tiles.",
+    draw(value) {
+      const plot = document.createElement("span");
+      plot.className = "pg-gauge";
+      plot.innerHTML = `<svg viewBox="0 0 64 36" role="presentation">
+        <path d="M7 32 A 25 25 0 0 1 57 32" fill="none"
+          stroke="var(--panel-3)" stroke-width="7" stroke-linecap="round"/>
+        <path d="M7 32 A 25 25 0 0 1 57 32" fill="none"
+          stroke="var(--pg-color)" stroke-width="7" pathLength="100"
+          stroke-dasharray="${progressLabClamp(value)} 100" stroke-linecap="round"/>
+      </svg>`;
+      return progressLabWrap("gauge", value, plot);
+    },
+  },
+  {
+    id: "bullet", label: "Bullet", tag: "Target",
+    description: "Actual bar plus a 100% target tick on a 0–120% track.",
+    bestFor: "Actual-versus-plan comparisons.",
+    draw(value) {
+      const plot = document.createElement("span");
+      plot.className = "pg-track pg-bullet-track";
+      const fill = document.createElement("i");
+      fill.style.width = `${progressLabClamp(value, 120) / 120 * 100}%`;
+      const target = document.createElement("b");
+      target.className = "pg-target";
+      plot.append(fill, target);
+      return progressLabWrap("bullet", value, plot);
+    },
+  },
+  {
+    id: "heat", label: "Heat tile", tag: "Colour",
+    description: "A tinted tile with the status word and the number inside it.",
+    bestFor: "Exception lists and status-first views.",
+    draw(value) {
+      const plot = document.createElement("span");
+      plot.className = "pg-heat";
+      const number = document.createElement("b");
+      number.textContent = progressLabText(value);
+      const label = document.createElement("span");
+      label.textContent = progressLabStatus(value);
+      plot.append(number, label);
+      return progressLabWrap("heat", value, plot, { withNumber: false });
+    },
+  },
+  {
+    id: "threshold", label: "Threshold band", tag: "Zoned",
+    description: "Red, amber and green zones with a marker at the actual value.",
+    bestFor: "Where the threshold matters more than the exact fill.",
+    draw(value) {
+      const plot = document.createElement("span");
+      plot.className = "pg-threshold";
+      for (const zone of ["critical", "warning", "good"]) {
+        const band = document.createElement("span");
+        band.className = `pg-zone-${zone}`;
+        plot.appendChild(band);
+      }
+      const marker = document.createElement("i");
+      marker.className = "pg-marker";
+      marker.style.left = `${progressLabClamp(value, 120) / 120 * 100}%`;
+      plot.appendChild(marker);
+      return progressLabWrap("threshold", value, plot);
+    },
+  },
+  {
+    id: "status", label: "Status chip", tag: "Text",
+    description: "A labelled pill plus the number — the full status without relying on hue.",
+    bestFor: "Colour-blind safe summaries.",
+    draw(value) {
+      const wrap = document.createElement("span");
+      wrap.className = `pg-visual pg-visual-status is-${progressLabTone(value)}`;
+      wrap.title = `Status chip: ${progressLabText(value)} · ${progressLabStatus(value)}`;
+      const chip = document.createElement("span");
+      chip.className = "pg-status";
+      chip.textContent = progressLabStatus(value);
+      const number = document.createElement("span");
+      number.className = "pg-value";
+      number.textContent = progressLabText(value);
+      wrap.append(chip, number);
+      return wrap;
+    },
+  },
+  {
+    id: "thermo", label: "Thermometer", tag: "Vertical",
+    description: "A vertical fill with a bulb; the smallest footprint when width is scarce.",
+    bestFor: "Narrow columns and mobile cards.",
+    draw(value) {
+      const plot = document.createElement("span");
+      plot.className = "pg-thermo";
+      const fill = document.createElement("i");
+      fill.style.height = `${progressLabClamp(value)}%`;
+      const bulb = document.createElement("b");
+      bulb.className = "pg-thermo-bulb";
+      plot.append(fill, bulb);
+      return progressLabWrap("thermo", value, plot);
+    },
+  },
+];
+
+function savedProgressMethod() {
+  try {
+    const saved = localStorage.getItem(PROGRESS_METHOD_KEY);
+    return PROGRESS_METHODS.some((method) => method.id === saved) ? saved : "battery";
+  } catch {
+    return "battery";
+  }
+}
+
+function setProgressLabMethod(id) {
+  const method = progressLabMethod(id);
+  progressLabState.method = method.id;
+  try { localStorage.setItem(PROGRESS_METHOD_KEY, method.id); } catch { /* private mode */ }
+  const select = $("progress-method-select");
+  if (select) select.value = method.id;
+  document.querySelectorAll("#progress-gallery .pg-card").forEach((card) => {
+    card.classList.toggle("is-active", card.dataset.method === method.id);
+  });
+  renderProgressLabPreview();
+}
+
+function appendProgressLabRow(tbody, row, method, isTotal = false) {
+  const tr = document.createElement("tr");
+  if (isTotal) tr.className = "is-total";
+  const nameCell = document.createElement("td");
+  const name = document.createElement("span");
+  name.className = "pg-entity";
+  name.textContent = isTotal ? "Total in scope" : (row.name || "—");
+  nameCell.appendChild(name);
+  const detail = isTotal ? "All regions visible to you" : row.subtitle;
+  if (detail) {
+    const small = document.createElement("small");
+    small.textContent = detail;
+    nameCell.appendChild(small);
+  }
+  tr.appendChild(nameCell);
+  for (const key of ["amount", "plan"]) {
+    const cell = document.createElement("td");
+    cell.className = "num pg-optional";
+    cell.textContent = formatValue(row[key], "eur");
+    tr.appendChild(cell);
+  }
+  const progressCell = document.createElement("td");
+  progressCell.className = "num pg-progress-cell";
+  progressCell.appendChild(method.draw(row.attainment));
+  tr.appendChild(progressCell);
+  tbody.appendChild(tr);
+}
+
+function renderProgressLabPreview() {
+  const tbody = $("progress-preview-body");
+  if (!tbody) return;
+  const method = progressLabMethod(progressLabState.method);
+  tbody.innerHTML = "";
+  for (const row of progressLabState.rows) {
+    appendProgressLabRow(tbody, row, method);
+  }
+  if (progressLabState.total) {
+    appendProgressLabRow(tbody, progressLabState.total, method, true);
+  }
+  if (!progressLabState.rows.length) {
+    const empty = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 4;
+    cell.className = "empty";
+    cell.textContent = "No regions are visible in the current scope and period.";
+    empty.appendChild(cell);
+    tbody.appendChild(empty);
+  }
+}
+
+function renderProgressLabGallery() {
+  const gallery = $("progress-gallery");
+  if (!gallery) return;
+  gallery.innerHTML = "";
+  PROGRESS_METHODS.forEach((method, index) => {
+    const card = document.createElement("article");
+    card.className = "pg-card" + (method.id === progressLabState.method ? " is-active" : "");
+    card.dataset.method = method.id;
+    card.innerHTML = `<div class="pg-card-head">
+        <span class="pg-index">${String(index + 1).padStart(2, "0")}</span>
+        <div class="pg-card-title"><h3>${escAttr(method.label)}</h3>
+          <span class="pg-tag">${escAttr(method.tag)}</span></div>
+      </div>
+      <p class="pg-desc">${escAttr(method.description)}</p>
+      <div class="pg-samples"></div>
+      <div class="pg-card-foot">
+        <span class="pg-best">${escAttr(method.bestFor)}</span>
+        <button class="btn pg-use" type="button">Preview</button>
+      </div>`;
+    const samples = card.querySelector(".pg-samples");
+    for (const sample of PROGRESS_SAMPLES) {
+      const row = document.createElement("div");
+      row.className = "pg-sample";
+      const label = document.createElement("span");
+      label.className = "pg-sample-label";
+      label.textContent = sample.label;
+      row.append(label, method.draw(sample.value));
+      samples.appendChild(row);
+    }
+    card.querySelector(".pg-use").addEventListener("click", () => {
+      setProgressLabMethod(method.id);
+      $("progress-preview").scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    gallery.appendChild(card);
+  });
+}
+
+function renderProgressGallery() {
+  const page = $("custom-page");
+  $("page-subtitle").textContent =
+    `Twelve ways to show plan attainment · ${monthLabel(state.from)} – ${monthLabel(state.to)}`
+    + scopeNote();
+  page.innerHTML = `<section class="card progress-preview" id="progress-preview">
+      <div class="card-head">
+        <div><h2>Live preview</h2>
+          <div class="card-sub" id="progress-preview-sub"></div></div>
+        <label class="pg-picker" for="progress-method-select">Method
+          <select id="progress-method-select"></select></label>
+      </div>
+      <div class="table-wrap">
+        <table class="pg-table">
+          <thead><tr><th>Region</th><th class="num pg-optional">Booked</th>
+            <th class="num pg-optional">Plan</th><th class="num">Progress</th></tr></thead>
+          <tbody id="progress-preview-body"></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="pg-section">
+      <div class="pg-section-head">
+        <div><h2>Method gallery</h2>
+          <p>Illustrative samples: 82.6% below plan, 97.4% in the watch band,
+            104.8% on plan. Every treatment keeps the number visible and uses the
+            same 95 / 100 thresholds.</p></div>
+        <div class="pg-legend" aria-label="Progress status thresholds">
+          <span class="dstatus dstatus-critical">Below plan &lt; 95%</span>
+          <span class="dstatus dstatus-warning">Watch 95–99.9%</span>
+          <span class="dstatus dstatus-good">On plan ≥ 100%</span>
+        </div>
+      </div>
+      <div class="pg-gallery" id="progress-gallery"></div>
+    </section>`;
+  $("progress-preview-sub").textContent =
+    "Live region attainment from the hierarchy drill; the selected method changes presentation only.";
+  const select = $("progress-method-select");
+  select.innerHTML = PROGRESS_METHODS.map((method) =>
+    `<option value="${escAttr(method.id)}">${escAttr(method.label)}</option>`).join("");
+  select.value = progressLabState.method;
+  select.addEventListener("change", () => setProgressLabMethod(select.value));
+  renderProgressLabPreview();
+  renderProgressLabGallery();
+}
+
+async function loadProgressGalleryPage() {
+  setLayout({ custom: true, fromTo: true });
+  const requestId = ++pageRequestId;
+  const page = $("custom-page");
+  progressLabState.method = savedProgressMethod();
+  $("page-subtitle").textContent =
+    "Twelve visual treatments for the same plan-attainment signal.";
+  page.innerHTML = `<div class="empty">Loading progress gallery…</div>`;
+  try {
+    const payload = await fetchJSON(`/api/hierarchy-drill?${drillTreeParams("region", null)}`);
+    if (requestId !== pageRequestId) return;
+    progressLabState.rows = (payload.rows || []).map((row) => ({
+      name: row.name,
+      subtitle: row.subtitle,
+      amount: row.cells?.amount,
+      plan: row.cells?.plan,
+      attainment: row.cells?.attainment,
+    }));
+    progressLabState.total = payload.total?.cells || null;
+    renderProgressGallery();
+  } catch (err) {
+    if (requestId !== pageRequestId) return;
+    showNotice(`Could not load the progress gallery: ${err.message}`,
+      () => loadProgressGalleryPage());
+    renderError(page, "Progress gallery unavailable.", () => loadProgressGalleryPage());
   }
 }
 
@@ -2039,6 +4987,27 @@ async function initSession() {
   sel.hidden = !currentUser.can_switch_persona;
   $("cache-refresh").hidden = !currentUser.can_refresh_cache;
 
+  // Wire the handler before the persona options are appended. Playwright and
+  // fast users can otherwise change the select in the tiny window between the
+  // options appearing and the handler being attached.
+  sel.onchange = async () => {
+    const previousCode = currentUser.code;
+    try {
+      const res = await fetchJSON("/api/session/user", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: sel.value }),
+      });
+      currentUser = res.user;
+      renderUserBadge();
+      showToast(`Signed in as ${currentUser.name} (${currentUser.role_label}). Scope updated.`, { type: "success" });
+      selectPage(state.page); // re-scope pickers on the current page
+    } catch (err) {
+      showToast(`Switch failed: ${err.message}`, { type: "error" });
+      sel.value = previousCode;
+    }
+  };
+
   if (currentUser.can_switch_persona) {
     const users = await fetchJSON("/api/session/users");
     const roles = [...USER_ROLES,
@@ -2058,23 +5027,6 @@ async function initSession() {
     }
     sel.value = currentUser.code;
   }
-  sel.onchange = async () => {
-    const previousCode = currentUser.code;
-    try {
-      const res = await fetchJSON("/api/session/user", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: sel.value }),
-      });
-      currentUser = res.user;
-      renderUserBadge();
-      showToast(`Signed in as ${currentUser.name} (${currentUser.role_label}). Scope updated.`, { type: "success" });
-      selectPage(state.page); // re-scope pickers on the current page
-    } catch (err) {
-      showToast(`Switch failed: ${err.message}`, { type: "error" });
-      sel.value = previousCode;
-    }
-  };
 }
 
 function resetCodeIfOutOfScope(items, code) {
@@ -2454,6 +5406,7 @@ async function initMeta() {
 }
 
 (async function main() {
+  initNumberLocale();
   applyTheme(currentTheme());
   wireDemoAccounts();
   $("login-form").addEventListener("submit", submitLogin);

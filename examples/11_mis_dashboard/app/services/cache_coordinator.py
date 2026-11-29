@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import inspect
 import logging
 import re
 from typing import Any, Callable, cast
@@ -286,16 +287,19 @@ class CacheCoordinator:
                 # A successful unversioned refresh has no identity that can
                 # be reported as the active ETL generation.
                 self._refreshed_version = None
-            self._clear_derived_caches()
+            await self._clear_derived_caches()
             result["derived_caches_cleared"] = True
             return result
 
-    def _clear_derived_caches(self) -> None:
+    async def _clear_derived_caches(self) -> None:
         for service in (self._report_service, self._people_service,
                         self._ledger_service, self._temporal_service):
             clear_cache = getattr(service, "clear_cache", None)
-            if clear_cache is not None:
-                clear_cache()
+            if clear_cache is None:
+                continue
+            result = clear_cache()
+            if inspect.isawaitable(result):
+                await result
 
     def _record_control_error(self, exc: Exception) -> None:
         self._last_control_check = self._clock()

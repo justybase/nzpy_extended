@@ -11,6 +11,7 @@ class ColumnSpec(BaseModel):
     key: str
     label: str
     fmt: str = "str"
+    description: str = ""
 
 
 class TableData(BaseModel):
@@ -106,6 +107,10 @@ class CacheInfo(BaseModel):
     tables: dict[str, CacheTableInfo] = Field(default_factory=dict)
     report_cache_size: int = 0
     report_cache_ttl: int = 0
+    derived_disk_enabled: bool = False
+    derived_disk_entries: int = 0
+    derived_disk_size_bytes: int = 0
+    derived_disk_path: str | None = None
     dataset_name: str | None = None
     dataset_version: int | None = None
     load_id: str | None = None

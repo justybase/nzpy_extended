@@ -352,52 +352,6 @@ class TemporalMISService:
         self._cache[key] = payload
         return payload
 
-    async def hierarchy(self, as_of: str | None, attribution: str,
-                        user: SessionUser | None = None) -> dict[str, Any]:
-        context = await self.context(as_of, attribution)
-        maps = await self._maps()
-        selected = context["as_of"]
-        regions: dict[int, dict[str, Any]] = {}
-        for advisor_id, advisor in maps["advisors"].items():
-            hire_date = str(advisor.get("hire_date") or "")[:10]
-            if hire_date and hire_date > selected:
-                # A point-in-time hierarchy must not show people who had not
-                # joined the network at the selected reporting date.
-                continue
-            assignment = self._assignment(maps, advisor_id, selected)
-            if assignment is None or not self._allowed(user, advisor_id, assignment["branch_id"], assignment["region_id"]):
-                continue
-            region = maps["regions"][assignment["region_id"]]
-            branch = maps["branches"][assignment["branch_id"]]
-            region_node = regions.setdefault(assignment["region_id"], {
-                "code": region["region_code"], "name": region["region_name"], "branches": {}})
-            branch_node = region_node["branches"].setdefault(assignment["branch_id"], {
-                "code": branch["branch_code"], "name": branch["branch_name"], "advisors": []})
-            branch_node["advisors"].append({
-                "code": advisor["advisor_code"],
-                "name": f"{advisor['first_name']} {advisor['last_name']}",
-                "role": advisor["role"], "valid_from": str(assignment["valid_from"])[:10],
-            })
-        region_rows = []
-        for region in sorted(regions.values(), key=lambda value: value["name"]):
-            region["branches"] = sorted(region["branches"].values(), key=lambda value: value["name"])
-            region_rows.append(region)
-        changes = []
-        for assignment in maps["assignments"]:
-            if str(assignment["valid_from"])[:10] <= str(dt.date(2024, 1, 1)) or str(assignment["valid_from"])[:10] > selected:
-                continue
-            advisor = maps["advisors"][assignment["advisor_id"]]
-            branch = maps["branches"][assignment["branch_id"]]
-            if not self._allowed(user, assignment["advisor_id"], assignment["branch_id"], assignment["region_id"]):
-                continue
-            changes.append({"effective_date": str(assignment["valid_from"])[:10],
-                            "advisor_code": advisor["advisor_code"],
-                            "advisor_name": f"{advisor['first_name']} {advisor['last_name']}",
-                            "to_branch": branch["branch_name"],
-                            "reason": assignment["change_reason"]})
-        changes.sort(key=lambda row: row["effective_date"], reverse=True)
-        return {"reporting_context": context, "regions": region_rows, "changes": changes}
-
     async def league(self, as_of: str | None, attribution: str, level: str,
                      user: SessionUser | None = None) -> dict[str, Any]:
         if level not in ("advisor", "branch"):
