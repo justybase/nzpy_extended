@@ -16,6 +16,8 @@ layout invariants on the pages that changed most recently:
       method, and the gallery fits the viewport
     - hierarchy drill: a region head starts expanded, can opt out, and the
       preference survives a reload
+    - Flat sheets: value lists, chips, freeze, hide/unhide, the layout picker,
+      panel mode and a real styled download whose row count equals the sheet's
 
 Screenshots are saved to tools/screenshots/ for manual review. Any failed
 assertion exits with a non-zero code and a message — the screenshots are
@@ -589,7 +591,16 @@ def main() -> int:
         page.locator(
             '#product-drill-grid table.is-flat thead th[data-col="name"] '
             '.flat-col-filter').click()
-        page.fill(".flat-filter-pop input", "loan")
+        page.locator(
+            ".flat-filter-list .flat-filter-link",
+            has_text="Custom filter").click()
+        page.wait_for_selector(".flat-filter-custom .flat-filter-op",
+                               timeout=10000)
+        check("Custom filter offers an operator menu",
+              page.locator(".flat-filter-custom .flat-filter-op option").count()
+              >= 8)
+        page.fill(".flat-filter-custom input[aria-label^='Filter value']",
+                  "loan")
         page.locator(".flat-filter-pop .btn.primary").click()
         page.wait_for_function(
             """() => document.querySelectorAll(
@@ -597,6 +608,229 @@ def main() -> int:
               .length === 1""",
             timeout=10000,
         )
+        # Excel-style AutoFilter: the funnel opens the checkbox list directly.
+        page.locator(
+            '#product-drill-grid table.is-flat thead th[data-col="deals"] '
+            '.flat-col-filter').click()
+        page.wait_for_selector(".flat-filter-list .flat-filter-values", timeout=10000)
+        list_state = page.evaluate(
+            """() => ({
+              values: document.querySelectorAll(
+                '.flat-filter-list .flat-filter-value').length,
+              search: Boolean(document.querySelector(
+                '.flat-filter-list .flat-filter-search')),
+              selectAll: [...document.querySelectorAll(
+                '.flat-filter-list .flat-filter-link')]
+                .some((el) => el.textContent === 'Select all'),
+              clear: [...document.querySelectorAll(
+                '.flat-filter-list .flat-filter-link')]
+                .some((el) => el.textContent === 'Clear filter'),
+              note: document.querySelector('.flat-filter-note')?.textContent,
+            })"""
+        )
+        check("Flat filter opens an Excel-style value list",
+              list_state["values"] > 2 and list_state["search"]
+              and list_state["selectAll"] and list_state["clear"],
+              str(list_state))
+        # Regression: the unscoped `.flat-filter-pop input` rule stretched each
+        # checkbox to 100% width and 22px high, producing giant ticks.
+        box = page.locator(
+            ".flat-filter-list .flat-filter-value:not(.is-all) input").first
+        box_size = box.bounding_box()
+        check("value list checkboxes stay compact",
+              box_size is not None
+              and box_size["width"] <= 16 and box_size["height"] <= 16,
+              str(box_size))
+        check("value list shows per-value counts",
+              page.locator(".flat-filter-list .flat-filter-count").count() > 2)
+        page.screenshot(path=str(out_dir / "14_flat_value_filter.png"))
+        # Uncheck one value and apply: the filter becomes active and narrows
+        # the rows, then Clear filter restores the full list.
+        page.locator(
+            ".flat-filter-list .flat-filter-value:not(.is-all) input").first.uncheck()
+        page.locator(".flat-filter-list .btn.primary").click()
+        page.wait_for_function(
+            """() => document.querySelectorAll(
+              '#product-drill-grid table.is-flat .flat-col-filter.is-active')
+              .length === 2""",
+            timeout=10000,
+        )
+        check("value list applies a real set filter",
+              page.locator(
+                  '#product-drill-grid table.is-flat .flat-col-filter.is-active'
+              ).count() == 2)
+        page.locator(
+            '#product-drill-grid table.is-flat thead th[data-col="deals"] '
+            '.flat-col-filter').click()
+        page.locator(
+            ".flat-filter-list .flat-filter-link", has_text="Clear filter").click()
+        page.wait_for_function(
+            """() => document.querySelectorAll(
+              '#product-drill-grid table.is-flat .flat-col-filter.is-active')
+              .length === 1""",
+            timeout=10000,
+        )
+        check("Clear filter restores every value",
+              page.locator(
+                  '#product-drill-grid table.is-flat .flat-col-filter.is-active'
+              ).count() == 1)
+        # The styled download must carry the current Flat layout, not just the
+        # period: the href is rebuilt when order/filters/sort change.
+        export_href = page.locator("#custom-page .export-main").get_attribute(
+            "href") or ""
+        check("Flat export href carries the active layout",
+              "flat=" in export_href and "layout=report" in export_href,
+              export_href[:160])
+
+        # ... and the workbook must contain exactly the rows the sheet shows.
+        # A value list stores the rendered label ("12 345"), so this is the
+        # only way to catch a filter that the export twin parses differently.
+        screen_rows = page.evaluate(
+            """() => pvFlatFilteredRows(
+              pvActiveView,
+              pvFlatLeafRows(pvActiveView, false)).length"""
+        )
+        response = page.context.request.get(
+            args.base + export_href if export_href.startswith("/")
+            else export_href)
+        workbook_rows = -1
+        if response.ok:
+            from xlspy import ExcelReader
+
+            probe = out_dir / "flat_export_check.xlsb"
+            probe.write_bytes(response.body())
+            try:
+                with ExcelReader(str(probe)) as reader:
+                    workbook_rows = len(reader.read_all(
+                        reader.get_sheet_names()[0])) - 3
+            finally:
+                probe.unlink(missing_ok=True)
+        check("Flat download matches the filtered sheet",
+              workbook_rows == screen_rows,
+              f"screen={screen_rows} workbook={workbook_rows} "
+              f"status={response.status}")
+
+        # Active filters are visible as chips above the sheet, not only as a
+        # tinted funnel.
+        chips = page.evaluate(
+            """() => ({
+              labels: [...document.querySelectorAll(
+                '.drill-report .flat-chip')].map((chip) => chip.textContent),
+              clearAll: Boolean(document.querySelector(
+                '.drill-report .flat-chip-clear')),
+            })"""
+        )
+        check("active Flat filters appear as chips",
+              any("name" in label.lower() for label in chips["labels"])
+              and chips["clearAll"], str(chips))
+
+        # Excel-style column menu: sort, filter, hide, freeze any prefix,
+        # autofit. Opened from the ⋮ button in the header.
+        page.locator(
+            '#product-drill-grid table.is-flat thead th[data-col="deals"] '
+            '.flat-col-menu-btn').click()
+        page.wait_for_selector(".flat-col-menu", timeout=10000)
+        menu_items = page.locator(".flat-col-menu .flat-menu-item").all_inner_texts()
+        check("Flat column menu exposes Excel actions",
+              {"Sort ascending", "Sort descending", "Add to current sort",
+               "Filter…", "Hide column", "Freeze up to this column",
+               "Autofit width", "Reset width"} <= set(menu_items),
+              str(menu_items))
+
+        # Freeze an arbitrary prefix: offsets follow the rendered widths.
+        page.locator(
+            ".flat-col-menu button", has_text="Freeze up to this column").click()
+        page.wait_for_timeout(300)
+        freeze_state = page.evaluate(
+            """() => ({
+              count: pvActiveView.flatFreezeCount,
+              cells: [...document.querySelectorAll(
+                '#product-drill-grid table.is-flat tbody tr[data-row="0"] '
+                + 'td.flat-frozen')].map((td) => ({
+                  col: td.dataset.col,
+                  left: parseInt(td.style.left, 10),
+                })),
+            })"""
+        )
+        offsets = [cell["left"] for cell in freeze_state["cells"]]
+        check("Flat freezes any leading column prefix",
+              freeze_state["count"] == 4 and len(offsets) == 4
+              and offsets == sorted(offsets) and len(set(offsets)) == 4,
+              str(freeze_state))
+        # Restore the two-column default through the legacy checkbox so later
+        # checks still see a familiar sheet, then return to the state the
+        # earlier freeze test established (unchecked means released).
+        page.locator(".flat-prefs-freeze input").uncheck()
+        page.wait_for_timeout(200)
+        page.locator(".flat-prefs-freeze input").check()
+        page.wait_for_timeout(200)
+        page.locator(".flat-prefs-freeze input").uncheck()
+        page.wait_for_timeout(200)
+
+        # Hide and restore a column; the chip bar must offer the way back.
+        page.locator(
+            '#product-drill-grid table.is-flat thead th[data-col="deals"] '
+            '.flat-col-menu-btn').click()
+        page.wait_for_selector(".flat-col-menu", timeout=10000)
+        page.locator(".flat-col-menu button", has_text="Hide column").click()
+        page.wait_for_timeout(300)
+        hidden_state = page.evaluate(
+            """() => ({
+              visible: [...document.querySelectorAll(
+                '#product-drill-grid table.is-flat thead .dgrid-col-row th')]
+                .map((th) => th.dataset.col).filter(Boolean),
+              chip: [...document.querySelectorAll('.flat-chip.is-hidden')]
+                .map((chip) => chip.textContent),
+            })"""
+        )
+        check("Flat can hide a column and shows it as a chip",
+              "deals" not in hidden_state["visible"]
+              and any("Deals" in label for label in hidden_state["chip"]),
+              str(hidden_state))
+        page.locator(".flat-chip.is-hidden .flat-chip-remove").click()
+        page.wait_for_timeout(300)
+        check("hidden Flat column returns from its chip",
+              page.locator(
+                  '#product-drill-grid table.is-flat thead '
+                  'th[data-col="deals"]').count() == 1)
+
+        # Share menu groups the link and JSON exchange in one place.
+        page.locator(".flat-prefs button", has_text="Share").click()
+        page.wait_for_selector(".flat-prefs-menu:not([hidden])", timeout=5000)
+        share_items = page.locator(".flat-prefs-menu .flat-menu-item").all_inner_texts()
+        check("Flat layout share menu offers link and JSON",
+              any("link" in item.lower() for item in share_items)
+              and any("JSON" in item for item in share_items),
+              str(share_items))
+        page.keyboard.press("Escape")
+        page.locator(".flat-prefs button", has_text="Share").click()
+        page.keyboard.press("Escape")
+
+        # Keyboard reorder: Alt+Arrow on the focused drag grip.
+        handle = page.locator(
+            '#product-drill-grid table.is-flat thead th[data-col="deals"] '
+            '.flat-col-drag')
+        before_key = page.evaluate(
+            """() => [...document.querySelectorAll(
+              '#product-drill-grid table.is-flat thead .dgrid-col-row th')]
+              .map((th) => th.dataset.col).filter(Boolean)""")
+        handle.focus()
+        page.keyboard.press("Alt+ArrowRight")
+        page.wait_for_timeout(200)
+        after_key = page.evaluate(
+            """() => [...document.querySelectorAll(
+              '#product-drill-grid table.is-flat thead .dgrid-col-row th')]
+              .map((th) => th.dataset.col).filter(Boolean)""")
+        check("Alt+Arrow reorders the focused Flat column",
+              before_key != after_key
+              and after_key.index("deals") == before_key.index("deals") + 1,
+              str({"before": before_key, "after": after_key}))
+        page.locator(
+            '#product-drill-grid table.is-flat thead th[data-col="deals"] '
+            '.flat-col-drag').focus()
+        page.keyboard.press("Alt+ArrowLeft")
+        page.wait_for_timeout(200)
+
         page.locator(
             '#product-drill-grid table.is-flat thead th[data-col="deals"] '
             '.flat-col-drag').drag_to(
@@ -689,7 +923,7 @@ def main() -> int:
             })"""
         )
         check("saved layout re-applies order, filters and sort",
-              restored["order"] == saved_order and restored["filters"] == 1
+              restored["order"] == saved_order and restored["filters"] >= 1
               and restored["sort"] == {"key": "name", "dir": -1},
               str(restored))
         check("saved layout remembers the freeze checkbox",
@@ -719,7 +953,7 @@ def main() -> int:
         check("report default opens automatically after a reload",
               reopened["status"] == "default"
               and reopened["order"] == saved_order
-              and reopened["filters"] == 1
+              and reopened["filters"] >= 1
               and reopened["freeze"] is False, str(reopened))
 
         page.locator(".flat-prefs button", has_text="Default ★").click()

@@ -945,6 +945,14 @@
             "title": "Column Order",
             "type": "array"
           },
+          "column_widths": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Visible column widths in pixels.",
+            "title": "Column Widths",
+            "type": "object"
+          },
           "filters": {
             "additionalProperties": {
               "type": "string"
@@ -954,16 +962,43 @@
           },
           "freeze_columns": {
             "default": true,
-            "description": "Keep Code and Name pinned at the left edge.",
+            "description": "Legacy: true pins the identity columns.",
             "title": "Freeze Columns",
             "type": "boolean"
+          },
+          "freeze_count": {
+            "default": 2,
+            "description": "How many leading columns stay pinned while scrolling.",
+            "maximum": 50.0,
+            "minimum": 0.0,
+            "title": "Freeze Count",
+            "type": "integer"
+          },
+          "hidden_columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hidden Columns",
+            "type": "array"
           },
           "name": {
             "title": "Name",
             "type": "string"
           },
+          "panel": {
+            "default": false,
+            "description": "Open this layout in the one-record Panel view.",
+            "title": "Panel",
+            "type": "boolean"
+          },
           "report": {
             "title": "Report",
+            "type": "string"
+          },
+          "search": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Search",
             "type": "string"
           },
           "sort": {
@@ -975,6 +1010,15 @@
                 "type": "null"
               }
             ]
+          },
+          "sorts": {
+            "description": "Ordered sort keys; sort is the legacy primary key.",
+            "items": {
+              "$ref": "#/components/schemas/FlatSort"
+            },
+            "maxItems": 4,
+            "title": "Sorts",
+            "type": "array"
           },
           "updated_at": {
             "anyOf": [
@@ -1086,6 +1130,13 @@
             "title": "Column Order",
             "type": "array"
           },
+          "column_widths": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Column Widths",
+            "type": "object"
+          },
           "filters": {
             "additionalProperties": {
               "type": "string"
@@ -1099,14 +1150,39 @@
             "title": "Freeze Columns",
             "type": "boolean"
           },
+          "freeze_count": {
+            "default": 2,
+            "maximum": 50.0,
+            "minimum": 0.0,
+            "title": "Freeze Count",
+            "type": "integer"
+          },
+          "hidden_columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hidden Columns",
+            "type": "array"
+          },
           "name": {
             "maxLength": 60,
             "minLength": 1,
             "title": "Name",
             "type": "string"
           },
+          "panel": {
+            "default": false,
+            "title": "Panel",
+            "type": "boolean"
+          },
           "report": {
             "title": "Report",
+            "type": "string"
+          },
+          "search": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Search",
             "type": "string"
           },
           "sort": {
@@ -1118,6 +1194,14 @@
                 "type": "null"
               }
             ]
+          },
+          "sorts": {
+            "items": {
+              "$ref": "#/components/schemas/FlatSort"
+            },
+            "maxItems": 4,
+            "title": "Sorts",
+            "type": "array"
           }
         },
         "required": [
@@ -3397,6 +3481,38 @@
               "title": "Layout",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "flat",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Flat"
+            }
+          },
+          {
+            "in": "query",
+            "name": "flat_q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Flat Q"
+            }
           }
         ],
         "responses": {
@@ -5111,6 +5227,38 @@
               "title": "Layout",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "flat",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Flat"
+            }
+          },
+          {
+            "in": "query",
+            "name": "flat_q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Flat Q"
+            }
           }
         ],
         "responses": {
@@ -5369,6 +5517,38 @@
               "pattern": "^(report|simple)$",
               "title": "Layout",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "flat",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Flat"
+            }
+          },
+          {
+            "in": "query",
+            "name": "flat_q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Flat Q"
             }
           }
         ],

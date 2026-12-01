@@ -141,7 +141,9 @@ const drillTreeState = {
   density: "compact", customColumns: [], loadingAll: false, flatPayload: null,
   expanding: false, expandRun: 0, expandController: null,
   flatColumnOrder: [], flatColumnFilters: {}, flatFreezeColumns: true,
-  flatPanel: readFlatPanelPreference(), panelIndex: 0,
+  flatPanel: readFlatPanelPreference("hierarchy_drill"), panelIndex: 0,
+  flatSorts: [{ key: "amount", dir: -1 }],
+  flatColumnWidths: {}, flatHiddenColumns: [], flatFreezeCount: 2,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -481,6 +483,13 @@ function restoreUrlState() {
   const storedDensity = persisted.drill?.density;
   drillTreeState.density = ["compact", "comfortable", "flat"].includes(storedDensity)
     ? storedDensity : "compact";
+  // A shared Flat link (?density=flat) opens the sheet the sender saw; the
+  // product views read FLAT_LINKED_DENSITY at startup, so one link works on
+  // all four pages.
+  const linkedDensity = params.get("density");
+  if (["compact", "comfortable", "flat"].includes(linkedDensity)) {
+    drillTreeState.density = linkedDensity;
+  }
   drillTreeState.customColumns = normalizeDrillCustomColumns(
     persisted.drill?.customColumns);
 }
@@ -1235,6 +1244,8 @@ function renderTableCard(kind, tableDef, payload, drill) {
     query.set("layout", layout);
     return `/api/export/${payload.id}/${kind}/xlsb?${query}`;
   };
+  // Ordinary report tables have no Flat layout; hierarchy and product views
+  // pass their own Flat state through flatAppendLayout.
   renderExportControl(actions, [
     {
       label: "XLSB",
@@ -1533,6 +1544,7 @@ const drillGrid = new GridSelectionController({
   ensureVisible: (row, col) => ensureDrillCellVisible(row, col),
   isFlat: () => drillTreeState.density === "flat",
   openMenu: (x, y) => openDrillMenu(x, y),
+  onCellContext: (row, col) => setDrillFilterContext(row, col),
   beforeMenu: () => hideDrillTip(),
 });
 // Shared Flat column tools: reorder by dragging the header grip, filter by
@@ -1543,10 +1555,66 @@ const drillFlatColumns = new FlatColumnTools({
   setOrder: (order) => { drillTreeState.flatColumnOrder = order; },
   getFilters: () => drillTreeState.flatColumnFilters,
   setFilters: (filters) => { drillTreeState.flatColumnFilters = filters; },
+  getSort: () => drillTreeState.sort,
+  getSorts: () => drillTreeState.flatSorts || [drillTreeState.sort],
+  setSorts: (sorts) => {
+    drillTreeState.flatSorts = sorts;
+    drillTreeState.sort = sorts[0] || { key: "amount", dir: -1 };
+  },
+  getHidden: () => drillTreeState.flatHiddenColumns,
+  getWidth: (key) => drillTreeState.flatColumnWidths[key],
+  onResize: (column, width) => {
+    drillTreeState.flatColumnWidths[column.key] = width;
+  },
+  onAutofit: (column) => drillFlatColumns.autofit(column),
+  onResetWidth: (column) => {
+    delete drillTreeState.flatColumnWidths[column.key];
+    drillFlatPrefs.markDirty();
+    renderDrillTable();
+  },
+  onHide: (column) => {
+    drillTreeState.flatHiddenColumns = [
+      ...drillTreeState.flatHiddenColumns, column.key];
+    drillFlatPrefs.markDirty();
+    // renderDrillTable() repaints the chip bar as part of the Flat sheet.
+    renderDrillTable();
+  },
+  onShowHidden: () => {
+    drillTreeState.flatHiddenColumns = [];
+    drillFlatPrefs.markDirty();
+    renderDrillTable();
+  },
+  onSort: (column, dir) => drillFlatColumns.applySort(column, dir),
+  onFreezeCount: (column) => {
+    const keys = drillDisplayKeys();
+    drillTreeState.flatFreezeCount = Math.max(
+      0, keys.indexOf(column.key) + 1);
+    drillTreeState.flatFreezeColumns = drillTreeState.flatFreezeCount > 0;
+    drillFlatPrefs.markDirty();
+    renderDrillTable();
+  },
+  // The header drag grip is only meaningful for the identity prefix; the
+  // count decides which ones stay pinned. This deliberately does not call
+  // ordered() (which itself asks isLocked) to avoid a recursion.
+  isLocked: (column) => drillDisplayKeys()
+    .slice(0, drillTreeState.flatFreezeCount || 0)
+    .includes(String(column.key)),
+  isFreezeLocked: () => false,
+  isHideLocked: (column) => drillDisplayColumns().length <= 1
+    && drillDisplayColumns()[0]?.key === column.key,
+  getHeaderElement: (key) => document.querySelector(
+    `#dgrid table.is-flat thead th[data-column-key="${key}"]`),
+  // The value list must see the unfiltered leaf snapshot, not the rows left
+  // by the previous filter, or values could never be re-enabled.
+  getRows: () => drillFlatSourceRows,
+  // The Progress gauge has no `cells.progress`; it paints `attainment`.
+  valueFor: (row, column) => (column.key === "progress"
+    ? row.cells?.attainment : undefined),
   format: (value, fmt) => formatDrillValue(value, fmt),
-  isLocked: (column) => drillTreeState.flatFreezeColumns
-    && (column.key === "code" || column.key === "name"),
-  onChange: () => drillFlatPrefs.markDirty(),
+  onChange: () => {
+    drillFlatPrefs.markDirty();
+    renderDrillExport();
+  },
   reRender: () => renderDrillTable(),
 });
 const drillFlatPrefs = new FlatPreferences({
@@ -1555,18 +1623,45 @@ const drillFlatPrefs = new FlatPreferences({
     column_order: drillTreeState.flatColumnOrder,
     filters: drillTreeState.flatColumnFilters,
     sort: drillTreeState.sort,
+    sorts: drillTreeState.flatSorts,
+    column_widths: drillTreeState.flatColumnWidths,
+    hidden_columns: drillTreeState.flatHiddenColumns,
+    search: drillTreeState.query,
     freeze_columns: drillTreeState.flatFreezeColumns,
+    freeze_count: drillTreeState.flatFreezeCount,
+    panel: drillTreeState.flatPanel,
   }),
-  setFreeze: (freeze) => {
-    drillTreeState.flatFreezeColumns = Boolean(freeze);
+  setFreeze: (count, legacy) => {
+    drillTreeState.flatFreezeCount = Math.max(0, Number(count) || 0);
+    drillTreeState.flatFreezeColumns = legacy !== false
+      && drillTreeState.flatFreezeCount > 0;
   },
   applyState: (layout) => {
     drillTreeState.flatColumnOrder = [...layout.column_order];
     drillTreeState.flatColumnFilters = { ...layout.filters };
+    drillTreeState.flatColumnWidths = { ...(layout.column_widths || {}) };
+    drillTreeState.flatHiddenColumns = [...(layout.hidden_columns || [])];
     drillTreeState.flatFreezeColumns = layout.freeze_columns !== false;
-    drillTreeState.sort = layout.sort
-      ? { key: layout.sort.key, dir: layout.sort.dir }
-      : { key: "amount", dir: -1 };
+    drillTreeState.flatFreezeCount = Number.isInteger(layout.freeze_count)
+      ? layout.freeze_count : (layout.freeze_columns !== false ? 2 : 0);
+    drillTreeState.flatSorts = layout.sorts?.length
+      ? layout.sorts.map((entry) => ({ ...entry }))
+      : (layout.sort ? [{ ...layout.sort }] : []);
+    drillTreeState.sort = drillTreeState.flatSorts[0]
+      || { key: "amount", dir: -1 };
+    if (layout.panelExplicit && typeof layout.panel === "boolean") {
+      drillTreeState.flatPanel = layout.panel;
+      setFlatPanelPreference(layout.panel, "hierarchy_drill");
+    }
+    if (drillTreeState.children.get("root")) renderDrillTable();
+    renderDrillExport();
+  },
+  // Search text is part of a saved layout; applying it must also repaint the
+  // input, but it must not re-trigger the debounced query.
+  applySearch: (text) => {
+    drillTreeState.query = String(text || "");
+    const search = $("drill-search");
+    if (search) search.value = drillTreeState.query;
     if (drillTreeState.children.get("root")) renderDrillTable();
   },
   reRender: () => renderDrillTable(),
@@ -1584,6 +1679,11 @@ function formatDrillValue(value, fmt) {
     case "int": return drillInteger.format(value);
     case "pct": return formatPercent(value, 1);
     case "dec": return decimalFormatter(1).format(Number(value));
+    // The Progress gauge prints the same one-decimal attainment number.
+    case "progress": return formatPercent(value, 1);
+    // The grid paints status as a pill; every other surface (value list,
+    // filter chip, panel, copy) uses the same human label, never the key.
+    case "status": return DRILL_STATUS_LABELS[value] ?? String(value);
     default: return String(value);
   }
 }
@@ -1883,6 +1983,27 @@ function drillNodeKey(level, code) {
   return `${level}:${code}`;
 }
 
+function drillExportItems() {
+  return [
+    {
+      label: "XLSB",
+      description: "Styled report — mirrors this grid",
+      href: hierarchyExportUrl("xlsb", "report"),
+      title: "Export the full hierarchy to XLSB in the styled report layout",
+    },
+    {
+      label: "XLSB simple",
+      description: "Plain filterable table",
+      href: hierarchyExportUrl("xlsb", "simple"),
+      title: "Export the full hierarchy to XLSB as a plain filterable table",
+    },
+  ];
+}
+
+function renderDrillExport() {
+  flatRefreshExport($("dgrid-export"), () => drillExportItems());
+}
+
 function hierarchyExportUrl(fmt, layout) {
   const params = new URLSearchParams();
   if (state.from) params.set("from", state.from);
@@ -1890,6 +2011,19 @@ function hierarchyExportUrl(fmt, layout) {
   if (state.asOf) params.set("as_of", state.asOf);
   params.set("attribution", state.attribution);
   params.set("layout", layout);
+  if (layout === "report" && drillTreeState.density === "flat") {
+    flatAppendLayout(params, {
+      column_order: drillTreeState.flatColumnOrder,
+      filters: drillTreeState.flatColumnFilters,
+      sort: drillTreeState.sort,
+      sorts: drillTreeState.flatSorts,
+      column_widths: drillTreeState.flatColumnWidths,
+      hidden_columns: drillTreeState.flatHiddenColumns,
+      freeze_columns: drillTreeState.flatFreezeColumns,
+      freeze_count: drillTreeState.flatFreezeCount,
+      search: drillTreeState.query,
+    });
+  }
   return `/api/hierarchy-drill/export/${fmt}?${params}`;
 }
 
@@ -1899,9 +2033,8 @@ function syncDrillDensityButtons() {
     button.classList.toggle("is-active", active);
     button.setAttribute("aria-pressed", String(active));
   });
-  // Flat has no group rows, so expand/collapse have no meaning there. Keep
-  // both buttons in place and disable them: hiding them shifts the rest of
-  // the toolbar and makes the density switch jump between layouts.
+  // Flat has no group rows, so expand/collapse have no meaning there. Hide
+  // them in Flat; the layout picker and Panel/Table take their place.
   const flat = drillTreeState.density === "flat";
   drillFlatPrefs.setVisible(flat);
   const panel = $("drill-panel");
@@ -1915,20 +2048,19 @@ function syncDrillDensityButtons() {
   }
   const expand = $("drill-expand");
   const collapse = $("drill-collapse");
+  // Flat has no group rows, so Expand/Collapse have no meaning. Hide them
+  // instead of leaving dead disabled buttons in the dense Extra-flat toolbar;
+  // Panel/Table and the layout picker move into their place.
   if (expand) {
-    expand.hidden = false;
-    expand.disabled = flat || drillTreeState.expanding;
+    expand.hidden = flat;
+    expand.disabled = drillTreeState.expanding;
     expand.textContent = drillTreeState.expanding ? "Expanding…" : "Expand all";
-    expand.title = flat
-      ? "Not available in Flat — the sheet lists leaf rows without groups"
-      : "";
+    expand.title = "";
   }
   if (collapse) {
-    collapse.hidden = false;
-    collapse.disabled = flat;
-    collapse.title = flat
-      ? "Not available in Flat — the sheet lists leaf rows without groups"
-      : "";
+    collapse.hidden = flat;
+    collapse.disabled = false;
+    collapse.title = "";
   }
 }
 
@@ -1945,9 +2077,12 @@ function cancelDrillExpansion() {
 function toggleDrillPanel() {
   if (drillTreeState.density !== "flat") return;
   drillTreeState.flatPanel = !drillTreeState.flatPanel;
-  setFlatPanelPreference(drillTreeState.flatPanel);
+  setFlatPanelPreference(drillTreeState.flatPanel, "hierarchy_drill");
   syncDrillDensityButtons();
   renderDrillTable();
+  renderDrillExport();
+  // Panel mode is part of the saved layout.
+  drillFlatPrefs.markDirty();
 }
 
 function setDrillDensity(density) {
@@ -2401,12 +2536,65 @@ function drillColumns() {
   ];
 }
 
+function drillFlatFilterBarConfig() {
+  return {
+    columns: drillColumns(),
+    hidden: drillTreeState.flatHiddenColumns,
+    filters: drillTreeState.flatColumnFilters,
+    search: drillTreeState.query,
+    onClearFilter: (key) => {
+      const next = { ...drillTreeState.flatColumnFilters };
+      delete next[key];
+      drillTreeState.flatColumnFilters = next;
+      drillFlatPrefs.markDirty();
+      renderDrillTable();
+    },
+    onClearSearch: () => {
+      drillTreeState.query = "";
+      const search = $("drill-search");
+      if (search) search.value = "";
+      renderDrillTable();
+    },
+    onUnhide: (key) => {
+      drillTreeState.flatHiddenColumns = drillTreeState.flatHiddenColumns
+        .filter((item) => item !== key);
+      drillFlatPrefs.markDirty();
+      renderDrillTable();
+    },
+    onClearAll: () => {
+      drillTreeState.flatColumnFilters = {};
+      drillTreeState.flatHiddenColumns = [];
+      drillTreeState.query = "";
+      const search = $("drill-search");
+      if (search) search.value = "";
+      drillFlatPrefs.markDirty();
+      renderDrillTable();
+    },
+  };
+}
+
 // Flat renders columns in the user's saved order, so selection, copy and the
-// keyboard edge jumps must use the same list the table shows.
+// keyboard edge jumps must use the same list the table shows. Hidden columns
+// are removed after ordering.
+function drillOrderedColumns() {
+  const hidden = new Set(drillTreeState.flatHiddenColumns || []);
+  return drillFlatColumns.ordered(drillColumns())
+    .filter((column) => !hidden.has(column.key));
+}
+
 function drillDisplayColumns() {
   const columns = drillColumns();
   return drillTreeState.density === "flat"
-    ? drillFlatColumns.ordered(columns) : columns;
+    ? drillOrderedColumns() : columns;
+}
+
+// Keys in display order, used by freeze counts without recursing through
+// isLocked/ordered (ordered no longer consults isLocked).
+function drillDisplayKeys() {
+  if (drillTreeState.density !== "flat") {
+    return drillColumns().map((column) => column.key);
+  }
+  return drillOrderedColumns().map((column) => column.key);
 }
 
 function drillSelectionMatrix() {
@@ -2549,6 +2737,18 @@ function openDrillMenu(x, y) {
   const flat = drillTreeState.density === "flat";
   menu.querySelectorAll('[data-action="expand"], [data-action="collapse"]').forEach(
     (item) => { item.hidden = flat; });
+  const filterable = flat && Boolean(drillMenuCell);
+  menu.querySelectorAll('[data-action="filter-value"], [data-action="exclude-value"]')
+    .forEach((item) => { item.hidden = !filterable; });
+  menu.querySelectorAll(".flat-only.menu-sep").forEach(
+    (item) => { item.hidden = !filterable; });
+  const filterItem = menu.querySelector('[data-action="filter-value"]');
+  if (filterable && filterItem) {
+    const label = drillMenuCell.blank ? "(Blanks)" : drillMenuCell.display;
+    filterItem.textContent = `Filter by “${label}”`;
+    menu.querySelector('[data-action="exclude-value"]').textContent =
+      `Exclude “${label}”`;
+  }
   menu.querySelector('[role="menuitem"]:not([disabled]):not([hidden])')?.focus();
 }
 
@@ -2576,7 +2776,13 @@ async function runDrillMenuAction(action) {
   } else if (action === "collapse") {
     if (drillTreeState.density !== "flat") collapseDrillAll();
   } else if (action === "export-excel") exportDrillExcel();
-  else if (action === "find") {
+  else if (action === "filter-value" || action === "exclude-value") {
+    if (drillMenuCell) {
+      drillFlatColumns.filterByCell(
+        drillMenuCell.column, drillMenuCell.display,
+        action === "exclude-value");
+    }
+  } else if (action === "find") {
     const input = $("drill-search");
     input?.focus();
     input?.select();
@@ -2716,10 +2922,14 @@ async function loadHierarchyDrillPage() {
   drillTreeState.children.clear();
   drillTreeState.loading.clear();
   drillTreeState.sort = { key: "amount", dir: -1 };
+  drillTreeState.flatSorts = [{ key: "amount", dir: -1 }];
+  drillTreeState.flatColumnWidths = {};
+  drillTreeState.flatHiddenColumns = [];
+  drillTreeState.flatFreezeCount = 2;
   drillTreeState.loadingAll = false;
   drillFlatLoadPromise = null;
   drillTreeState.flatPayload = null;
-  drillTreeState.flatPanel = readFlatPanelPreference();
+  drillTreeState.flatPanel = readFlatPanelPreference("hierarchy_drill");
   drillTreeState.panelIndex = 0;
   drillFlatState = null;
   drillFlatResizeObserver?.disconnect();
@@ -2824,6 +3034,9 @@ async function loadHierarchyDrillPage() {
       <button type="button" role="menuitem" data-action="copy">Copy<span class="menu-shortcut">Ctrl+C</span></button>
       <button type="button" role="menuitem" data-action="select-all">Select all<span class="menu-shortcut">Ctrl+A</span></button>
       <div class="menu-sep" role="separator"></div>
+      <button type="button" role="menuitem" data-action="filter-value" class="flat-only">Filter by this value</button>
+      <button type="button" role="menuitem" data-action="exclude-value" class="flat-only">Exclude this value</button>
+      <div class="menu-sep flat-only" role="separator"></div>
       <button type="button" role="menuitem" data-action="expand">Expand all</button>
       <button type="button" role="menuitem" data-action="collapse">Collapse all</button>
       <button type="button" role="menuitem" data-action="export-excel">Export XLSB (styled)</button>
@@ -2842,33 +3055,22 @@ async function loadHierarchyDrillPage() {
   wireDrillInteractions();
   drillFlatPrefs.mount(document.querySelector("#custom-page .drill-toolbar"));
   drillFlatPrefs.setVisible(drillTreeState.density === "flat");
-  void drillFlatPrefs.load();
-  $("drill-search").addEventListener("input", async (event) => {
+  void drillFlatPrefs.load().then(() => renderDrillExport());
+  $("drill-search").addEventListener("input", (event) => {
     drillTreeState.query = event.target.value;
-    if (drillTreeState.density !== "flat"
-        && event.target.value.trim().length >= 2) {
-      await expandDrillAll();
-    } else {
-      renderDrillTable();
+    if (drillTreeState.density === "flat") {
+      drillSearchDebounced();
+      return;
     }
+    // Grouped densities need the tree expanded to match ancestor names, but
+    // doing that on every keystroke rebuilt the whole 190k-row aggregation.
+    // Debounce the query first, then expand once.
+    drillSearchDebounced();
   });
   $("drill-expand").addEventListener("click", () => expandDrillAll());
   $("drill-collapse").addEventListener("click", () => collapseDrillAll());
   $("drill-panel").addEventListener("click", () => toggleDrillPanel());
-  renderExportControl($("dgrid-export"), [
-    {
-      label: "XLSB",
-      description: "Styled report — mirrors this grid",
-      href: hierarchyExportUrl("xlsb", "report"),
-      title: "Export the full hierarchy to XLSB in the styled report layout",
-    },
-    {
-      label: "XLSB simple",
-      description: "Plain filterable table",
-      href: hierarchyExportUrl("xlsb", "simple"),
-      title: "Export the full hierarchy to XLSB as a plain filterable table",
-    },
-  ]);
+  flatRefreshExport($("dgrid-export"), () => drillExportItems());
   $("drill-auto-expand").addEventListener("change", async (event) => {
     try {
       localStorage.setItem(DRILL_AUTO_EXPAND_KEY, event.target.checked ? "on" : "off");
@@ -3029,19 +3231,12 @@ function filterDrillFlatRows(rows, allNodes = flattenAllDrillRows()) {
   });
 }
 
-// No sibling scope in Flat: the leaf list sorts globally by the chosen header.
+// No sibling scope in Flat: the leaf list sorts globally by the chosen headers.
+// Multiple keys come from Shift-click in the column menu (see FlatColumnTools).
 function sortDrillFlatRows(rows) {
-  const sort = drillTreeState.sort;
-  return [...rows].sort((a, b) => {
-    const va = drillSortValue(a, sort.key);
-    const vb = drillSortValue(b, sort.key);
-    if (va === null || va === undefined) return 1;
-    if (vb === null || vb === undefined) return -1;
-    if (typeof va === "number" && typeof vb === "number") {
-      return (va - vb) * sort.dir;
-    }
-    return String(va).localeCompare(String(vb)) * sort.dir;
-  });
+  const sorts = drillTreeState.flatSorts?.length
+    ? drillTreeState.flatSorts : [drillTreeState.sort];
+  return flatSortRows(rows, sorts, drillSortValue);
 }
 
 // Entering Flat loads all levels once, four nodes at a time, entirely from the
@@ -3109,17 +3304,45 @@ async function loadDrillFlatLeaves() {
 }
 
 
-// Fixed geometry for the Excel-like flat mode. The body is windowed, so these
-// numbers must match the CSS exactly; nothing in flat mode has a variable
-// row height.
-const DRILL_FLAT_ROW_HEIGHT = 21;
-const DRILL_FLAT_HEADER_HEIGHT = 38;
-const DRILL_FLAT_OVERSCAN = 10;
+// Flat geometry is owned by grid-mechanics.js (FLAT_ROW_HEIGHT and friends),
+// so the hierarchy and product sheets can never drift apart. The values below
+// are still measured after insert; a font or density change corrects the
+// window instead of losing one pixel per row.
+const DRILL_FLAT_ROW_HEIGHT = FLAT_ROW_HEIGHT;
+const DRILL_FLAT_HEADER_HEIGHT = FLAT_HEADER_HEIGHT;
+const DRILL_FLAT_OVERSCAN = FLAT_OVERSCAN;
 let drillDisplaySnapshot = [];
+let drillFlatSourceRows = [];
 let drillFlatState = null;
 let drillFlatFrame = 0;
 let drillFlatResizeObserver = null;
 let drillFlatLoadPromise = null;
+// The cell under the right-click, so the context menu can offer
+// "Filter by this value" without asking the user which column they meant.
+let drillMenuCell = null;
+
+function drillCellValue(item, column) {
+  if (!item) return null;
+  if (column?.key === "progress") return item.cells?.attainment ?? null;
+  if (column?.custom) return drillCustomValue(column, item.cells);
+  return item.cells?.[column.key] ?? null;
+}
+
+function setDrillFilterContext(row, col) {
+  const item = drillDisplaySnapshot[row];
+  const column = drillDisplayColumns()[col];
+  if (!item || !column) {
+    drillMenuCell = null;
+    return;
+  }
+  const raw = drillCellValue(item, column);
+  const blank = raw === null || raw === undefined || raw === "";
+  drillMenuCell = {
+    column,
+    display: blank ? "" : String(formatDrillValue(raw, column.fmt) ?? ""),
+    blank,
+  };
+}
 
 function buildDrillDisplayRows(root, rows, includeTotal = true) {
   const display = [];
@@ -3306,17 +3529,27 @@ function buildDrillHeaderCell(column) {
     const sort = drillTreeState.sort;
     const arrow = document.createElement("span");
     arrow.className = "arrow";
-    arrow.textContent = sort.key === column.key
-      ? (sort.dir === 1 ? " ▲" : " ▼") : "";
+    arrow.textContent = drillTreeState.density === "flat"
+      ? flatSortArrow(drillTreeState.flatSorts?.length
+        ? drillTreeState.flatSorts : [sort], column.key)
+      : (sort.key === column.key
+        ? (sort.dir === 1 ? " ▲" : " ▼") : "");
     th.appendChild(arrow);
-    th.addEventListener("click", () => {
+    th.addEventListener("click", (event) => {
+      if (drillTreeState.density === "flat") {
+        // Shift-click appends a secondary key, exactly like the column menu.
+        drillFlatColumns.applySort(column, event.shiftKey ? 0 : null);
+        return;
+      }
       const current = drillTreeState.sort;
       drillTreeState.sort = {
         key: column.key,
         dir: current.key === column.key ? -current.dir : -1,
       };
+      // Flat shares the active sort; entering Flat must not resurrect an old
+      // multi-key list that contradicts the arrow just clicked here.
+      drillTreeState.flatSorts = [{ ...drillTreeState.sort }];
       renderDrillTable();
-      if (drillTreeState.density === "flat") drillFlatPrefs.markDirty();
     });
   }
   return th;
@@ -3330,6 +3563,7 @@ function renderDrillTable() {
   const scrollTop = host.scrollTop;
   const scrollLeft = host.scrollLeft;
   const flat = drillTreeState.density === "flat";
+  const columns = drillDisplayColumns();
   let allRows;
   let rows;
   if (flat) {
@@ -3343,13 +3577,13 @@ function renderDrillTable() {
       allRows = allNodes.filter((row) => !row.has_children);
       rows = sortDrillFlatRows(filterDrillFlatRows(allRows, allNodes));
     }
-    rows = drillFlatColumns.filterRows(rows);
+    rows = drillFlatColumns.filterRows(rows, null, columns);
   } else {
     allRows = flattenDrillRows();
     rows = filterDrillRows(allRows);
   }
-  const columns = drillDisplayColumns();
   drillDisplaySnapshot = buildDrillDisplayRows(root, rows, !flat);
+  if (flat) drillFlatSourceRows = allRows;
   const customCount = drillTreeState.customColumns.length;
   const groups = (root.groups || []).map((group) => ({ ...group }));
   if (groups.length) {
@@ -3374,6 +3608,8 @@ function renderDrillTable() {
   host.innerHTML = "";
   drillFlatState = null;
   if (flat && drillTreeState.flatPanel) {
+    renderFlatFilterBar(
+      host.closest(".drill-report"), drillFlatFilterBarConfig());
     drillTreeState.panelIndex = renderDrillPanel(host, root, columns, rows);
     updateDrillSummary(root, rows, allRows);
     return;
@@ -3514,15 +3750,12 @@ function renderDrillPanel(host, root, columns, rows) {
     renderValue: (column, row) => buildDrillPanelValue(column, row),
     onIndex: (index) => { drillTreeState.panelIndex = index; },
     onSort: (column) => {
-      const current = drillTreeState.sort;
-      drillTreeState.sort = {
-        key: column.key,
-        dir: current.key === column.key ? -current.dir : -1,
-      };
-      drillFlatPrefs.markDirty();
-      renderDrillTable();
+      // Panel labels share the Flat multi-key sort; a plain click toggles the
+      // primary key just like a header click on the sheet.
+      drillFlatColumns.applySort(column, null);
     },
-    onFilter: (button, column) => drillFlatColumns.openPopover(button, column),
+    onFilter: (button, column) => drillFlatColumns.openValueList(
+      button, column, drillFlatSourceRows),
     emptyTitle: loading ? "Loading leaf rows" : "No hierarchy rows",
     emptyMessage: loading
       ? "Loading all leaf rows…"
@@ -3542,17 +3775,28 @@ function renderDrillFlatTable(host, root, columns, scrollTop, scrollLeft) {
   table.setAttribute("aria-label",
     "Excel-style hierarchy measures. Row numbers and column letters select " +
     "whole rows or columns; drag across cells and press Ctrl+C to copy.");
+  table.setAttribute("aria-rowcount",
+    String(drillDisplaySnapshot.length + 2));
+  table.setAttribute("aria-colcount", String(columns.length + 1));
+  renderFlatFilterBar(
+    host.closest(".drill-report"), drillFlatFilterBarConfig());
 
   const colgroup = document.createElement("colgroup");
   const gutter = document.createElement("col");
   gutter.style.width = "42px";
   colgroup.appendChild(gutter);
-  columns.forEach((column) => {
+  const widths = columns.map((column) => drillFlatColumns.widthFor(
+    column, drillColumnWidth(column)));
+  columns.forEach((column, index) => {
     const col = document.createElement("col");
-    col.style.width = `${drillColumnWidth(column)}px`;
+    col.style.width = `${widths[index]}px`;
     colgroup.appendChild(col);
   });
   table.appendChild(colgroup);
+  const freezeCount = drillTreeState.flatFreezeColumns
+    ? drillTreeState.flatFreezeCount : 0;
+  const offsets = flatFreezeOffsets(columns, freezeCount,
+    (column, index) => widths[index]);
 
   const thead = document.createElement("thead");
   const letterRow = document.createElement("tr");
@@ -3575,12 +3819,7 @@ function renderDrillFlatTable(host, root, columns, scrollTop, scrollLeft) {
       event.preventDefault();
       selectDrillColumn(index, event.shiftKey);
     });
-    if (drillTreeState.flatFreezeColumns && column.key === "code") {
-      th.classList.add("flat-pin-code");
-    }
-    if (drillTreeState.flatFreezeColumns && column.key === "name") {
-      th.classList.add("flat-pin-name");
-    }
+    flatDecorateFrozen(th, index, offsets, 8);
     letterRow.appendChild(th);
   });
 
@@ -3590,14 +3829,9 @@ function renderDrillFlatTable(host, root, columns, scrollTop, scrollLeft) {
   gutterHead.className = "flat-gutter-head";
   gutterHead.scope = "col";
   colRow.appendChild(gutterHead);
-  columns.forEach((column) => {
+  columns.forEach((column, index) => {
     const th = buildDrillHeaderCell(column);
-    if (drillTreeState.flatFreezeColumns && column.key === "code") {
-      th.classList.add("flat-pin-code");
-    }
-    if (drillTreeState.flatFreezeColumns && column.key === "name") {
-      th.classList.add("flat-pin-name");
-    }
+    flatDecorateFrozen(th, index, offsets, 7);
     colRow.appendChild(th);
   });
   thead.append(letterRow, colRow);
@@ -3612,8 +3846,17 @@ function renderDrillFlatTable(host, root, columns, scrollTop, scrollLeft) {
   drillFlatState = {
     host, table, tbody, columns, rowCount: drillDisplaySnapshot.length,
     start: -1, end: -1, empty: false,
+    headerHeight: flatMeasureHeader(thead, DRILL_FLAT_HEADER_HEIGHT),
+    rowHeight: DRILL_FLAT_ROW_HEIGHT,
+    offsets,
   };
   renderDrillFlatBody(true);
+  const firstRow = tbody.querySelector("tr.drill-row");
+  const measured = flatMeasureRow(firstRow, DRILL_FLAT_ROW_HEIGHT);
+  if (measured !== drillFlatState.rowHeight) {
+    drillFlatState.rowHeight = measured;
+    renderDrillFlatBody(true);
+  }
   // The wrapper is content-sized until enough rows exist (and the card can
   // finish layout after a filter or Expand all), so re-window on resize.
   drillFlatResizeObserver?.disconnect();
@@ -3635,6 +3878,7 @@ function buildDrillFlatSpacer(height, columnCount) {
   const tr = document.createElement("tr");
   tr.className = "flat-spacer";
   tr.setAttribute("aria-hidden", "true");
+  tr.setAttribute("role", "presentation");
   const td = document.createElement("td");
   td.colSpan = columnCount;
   td.style.height = `${Math.max(0, height)}px`;
@@ -3642,7 +3886,7 @@ function buildDrillFlatSpacer(height, columnCount) {
   return tr;
 }
 
-function buildDrillFlatRow(item, rowIndex, columns) {
+function buildDrillFlatRow(item, rowIndex, columns, offsets = []) {
   const tr = document.createElement("tr");
   tr.dataset.row = String(rowIndex);
   if (item.total) {
@@ -3667,8 +3911,10 @@ function buildDrillFlatRow(item, rowIndex, columns) {
   });
   tr.appendChild(gutter);
   columns.forEach((column, columnIndex) => {
-    tr.appendChild(buildDrillCell(column, item.cells,
-      item.total ? null : item, columnIndex));
+    const td = buildDrillCell(column, item.cells,
+      item.total ? null : item, columnIndex);
+    flatDecorateFrozen(td, columnIndex, offsets, 3);
+    tr.appendChild(td);
   });
   return tr;
 }
@@ -3680,6 +3926,8 @@ function renderDrillFlatBody(force = false) {
   const state = drillFlatState;
   if (!state) return;
   const { host, tbody, columns, rowCount } = state;
+  const rowHeight = state.rowHeight || DRILL_FLAT_ROW_HEIGHT;
+  const headerHeight = state.headerHeight || DRILL_FLAT_HEADER_HEIGHT;
   if (!rowCount) {
     if (!force && state.empty) return;
     state.empty = true;
@@ -3700,15 +3948,12 @@ function renderDrillFlatBody(force = false) {
   }
   state.empty = false;
   const scrollTop = Math.max(0, host.scrollTop);
-  const viewport = Math.max(DRILL_FLAT_ROW_HEIGHT,
-    host.clientHeight - DRILL_FLAT_HEADER_HEIGHT);
-  const first = Math.min(rowCount - 1,
-    Math.floor(scrollTop / DRILL_FLAT_ROW_HEIGHT));
-  const visible = Math.ceil(viewport / DRILL_FLAT_ROW_HEIGHT);
+  const viewport = Math.max(rowHeight, host.clientHeight - headerHeight);
+  const first = Math.min(rowCount - 1, Math.floor(scrollTop / rowHeight));
+  const visible = Math.ceil(viewport / rowHeight);
   const start = Math.max(0, first - DRILL_FLAT_OVERSCAN);
   const end = Math.min(rowCount, first + visible + DRILL_FLAT_OVERSCAN);
   if (!force && start === state.start && end === state.end) {
-    if (drillSelection.anchor) applyDrillSelection();
     return;
   }
   state.start = start;
@@ -3716,15 +3961,15 @@ function renderDrillFlatBody(force = false) {
   const fragment = document.createDocumentFragment();
   if (start > 0) {
     fragment.appendChild(buildDrillFlatSpacer(
-      start * DRILL_FLAT_ROW_HEIGHT, columns.length + 1));
+      start * rowHeight, columns.length + 1));
   }
   for (let row = start; row < end; row += 1) {
     fragment.appendChild(buildDrillFlatRow(
-      drillDisplaySnapshot[row], row, columns));
+      drillDisplaySnapshot[row], row, columns, state.offsets));
   }
   if (end < rowCount) {
     fragment.appendChild(buildDrillFlatSpacer(
-      (rowCount - end) * DRILL_FLAT_ROW_HEIGHT, columns.length + 1));
+      (rowCount - end) * rowHeight, columns.length + 1));
   }
   tbody.replaceChildren(fragment);
   applyDrillSelection();
@@ -3739,18 +3984,32 @@ function scheduleDrillFlatBody() {
   });
 }
 
+// The search box filters 10k rows. Keep the input responsive, then re-render
+// once the user pauses; flat mode never needs the tree expansion above.
+const drillSearchDebounced = flatDebounce(() => {
+  if (drillTreeState.density === "flat"
+      || drillTreeState.query.trim().length < 2
+      || drillCachedHierarchyComplete()) {
+    renderDrillTable();
+    return;
+  }
+  void expandDrillAll();
+}, 140);
+
 function ensureDrillCellVisible(row, col) {
   if (drillTreeState.density !== "flat" || !drillFlatState) return false;
   const state = drillFlatState;
   if (!state.rowCount) return false;
   const host = state.host;
-  const rowTop = row * DRILL_FLAT_ROW_HEIGHT;
-  const rowBottom = rowTop + DRILL_FLAT_ROW_HEIGHT;
-  const viewTop = host.scrollTop + DRILL_FLAT_HEADER_HEIGHT;
+  const rowHeight = state.rowHeight || DRILL_FLAT_ROW_HEIGHT;
+  const headerHeight = state.headerHeight || DRILL_FLAT_HEADER_HEIGHT;
+  const rowTop = row * rowHeight;
+  const rowBottom = rowTop + rowHeight;
+  const viewTop = host.scrollTop + headerHeight;
   const viewBottom = host.scrollTop + host.clientHeight;
   let moved = false;
   if (rowTop < viewTop) {
-    host.scrollTop = Math.max(0, rowTop - DRILL_FLAT_HEADER_HEIGHT);
+    host.scrollTop = Math.max(0, rowTop - headerHeight);
     moved = true;
   } else if (rowBottom > viewBottom) {
     host.scrollTop = Math.max(0, rowBottom - host.clientHeight);

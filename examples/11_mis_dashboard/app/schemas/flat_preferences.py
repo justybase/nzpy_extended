@@ -19,9 +19,25 @@ class FlatLayout(BaseModel):
     column_order: list[str] = Field(default_factory=list)
     filters: dict[str, str] = Field(default_factory=dict)
     sort: FlatSort | None = None
+    sorts: list[FlatSort] = Field(
+        default_factory=list, max_length=4,
+        description="Ordered sort keys; sort is the legacy primary key.")
+    # FlatLayout deliberately permits widths up to 900 px; validation lives in
+    # FlatPreferenceService so old stored layouts still load.
+    column_widths: dict[str, int] = Field(
+        default_factory=dict,
+        description="Visible column widths in pixels.")
+    hidden_columns: list[str] = Field(default_factory=list)
+    search: str = Field(default="", max_length=200)
     freeze_columns: bool = Field(
         default=True,
-        description="Keep Code and Name pinned at the left edge.")
+        description="Legacy: true pins the identity columns.")
+    freeze_count: int = Field(
+        default=2, ge=0, le=50,
+        description="How many leading columns stay pinned while scrolling.")
+    panel: bool = Field(
+        default=False,
+        description="Open this layout in the one-record Panel view.")
     updated_at: str | None = None
     builtin: bool = False
 
@@ -43,9 +59,15 @@ class FlatLayoutSave(BaseModel):
     column_order: list[str] = Field(default_factory=list)
     filters: dict[str, str] = Field(default_factory=dict)
     sort: FlatSort | None = None
+    sorts: list[FlatSort] = Field(default_factory=list, max_length=4)
+    column_widths: dict[str, int] = Field(default_factory=dict)
+    hidden_columns: list[str] = Field(default_factory=list)
+    search: str = Field(default="", max_length=200)
     freeze_columns: bool = Field(
         default=True,
         description="Keep Code and Name pinned at the left edge.")
+    freeze_count: int = Field(default=2, ge=0, le=50)
+    panel: bool = Field(default=False)
 
 
 class FlatLayoutActivate(BaseModel):

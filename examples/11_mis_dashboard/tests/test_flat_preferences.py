@@ -220,6 +220,21 @@ async def test_validation_rejects_invalid_layouts(
         await service.save(
             USER.code, "product_drill", "Bad freeze", [], {}, None, "yes")
 
+    with pytest.raises(FlatPreferenceError, match="column width"):
+        await service.save(
+            USER.code, "product_drill", "Tiny column", [], {}, None,
+            column_widths={"name": 10})
+
+    with pytest.raises(FlatPreferenceError, match="up to 4"):
+        await service.save(
+            USER.code, "product_drill", "Too many sorts", [], {}, None,
+            sorts=[{"key": f"k{index}", "dir": 1} for index in range(5)])
+
+    with pytest.raises(FlatPreferenceError, match="freeze_count"):
+        await service.save(
+            USER.code, "product_drill", "Bad freeze count", [], {}, None,
+            freeze_count=99)
+
     with pytest.raises(FlatPreferenceError, match="cannot be deleted"):
         await service.delete(USER.code, "product_drill", DEFAULT_NAME)
 
@@ -277,10 +292,21 @@ async def test_route_layer_round_trip(service: FlatPreferenceService) -> None:
         FlatLayoutSave(
             report="product_matrix", name="High values", column_order=["code"],
             filters={"amount": ">1000"}, freeze_columns=False,
-            sort=FlatSort(key="amount", dir=-1)),
+            sort=FlatSort(key="amount", dir=-1),
+            sorts=[FlatSort(key="amount", dir=-1),
+                   FlatSort(key="code", dir=1)],
+            column_widths={"name": 320}, hidden_columns=["status"],
+            search="loan", freeze_count=1, panel=True),
         user=USER, service=service)
     assert saved["active"] == "High values"
     assert saved["configs"][0]["freeze_columns"] is False
+    assert saved["configs"][0]["sorts"] == [
+        {"key": "amount", "dir": -1}, {"key": "code", "dir": 1}]
+    assert saved["configs"][0]["column_widths"] == {"name": 320}
+    assert saved["configs"][0]["hidden_columns"] == ["status"]
+    assert saved["configs"][0]["search"] == "loan"
+    assert saved["configs"][0]["freeze_count"] == 1
+    assert saved["configs"][0]["panel"] is True
 
     listed = await list_layouts(
         report="product_matrix", user=USER, service=service)

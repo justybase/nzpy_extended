@@ -20,6 +20,8 @@ const PV_DENSITY_KEY = "mis.productDensity.v1";
 const PV_DENSITIES = new Set(["compact", "comfortable", "flat"]);
 
 function pvReadDensity() {
+  // A shared Flat link opens the density the sender used.
+  if (FLAT_LINK_PARAM.density) return FLAT_LINK_PARAM.density;
   try {
     const saved = localStorage.getItem(PV_DENSITY_KEY);
     if (PV_DENSITIES.has(saved)) return saved;
@@ -66,6 +68,7 @@ const pvGrid = new GridSelectionController({
   isFlat: () => pvActiveView?.density === "flat",
   ensureVisible: (row, col) => pvEnsureFlatCellVisible(row, col),
   openMenu: (x, y) => pvOpenMenu(x, y),
+  onCellContext: (row, col) => pvSetFilterContext(row, col),
 });
 // Same header tools and layout picker as the hierarchy drill Flat sheet.
 // State is attached to each product view, so every report has its own saved
@@ -81,24 +84,55 @@ function pvPreferences(view) {
       column_order: view.flatColumnOrder,
       filters: view.flatColumnFilters,
       sort: view.sort,
+      sorts: view.flatSorts,
+      column_widths: view.flatColumnWidths,
+      hidden_columns: view.flatHiddenColumns,
+      search: view.query,
       freeze_columns: view.flatFreezeColumns,
+      freeze_count: view.flatFreezeCount,
+      panel: view.flatPanel,
     }),
-    setFreeze: (freeze) => {
-      view.flatFreezeColumns = Boolean(freeze);
+    setFreeze: (count, legacy) => {
+      view.flatFreezeCount = Math.max(0, Number(count) || 0);
+      view.flatFreezeColumns = legacy !== false
+        && view.flatFreezeCount > 0;
     },
     applyState: (layout) => {
       view.flatColumnOrder = [...layout.column_order];
       view.flatColumnFilters = { ...layout.filters };
+      view.flatColumnWidths = { ...(layout.column_widths || {}) };
+      view.flatHiddenColumns = [...(layout.hidden_columns || [])];
       view.flatFreezeColumns = layout.freeze_columns !== false;
-      view.sort = layout.sort
-        ? { key: layout.sort.key, dir: layout.sort.dir }
-        : { key: view.defaultSort, dir: -1 };
+      view.flatFreezeCount = Number.isInteger(layout.freeze_count)
+        ? layout.freeze_count : (layout.freeze_columns !== false ? 2 : 0);
+      view.flatSorts = layout.sorts?.length
+        ? layout.sorts.map((entry) => ({ ...entry }))
+        : (layout.sort ? [{ ...layout.sort }] : []);
+      view.sort = view.flatSorts[0] || { key: view.defaultSort, dir: -1 };
+      if (layout.panelExplicit && typeof layout.panel === "boolean") {
+        view.flatPanel = layout.panel;
+        setFlatPanelPreference(layout.panel, view.id);
+      }
+      if (view.root) pvRender(view);
+      pvSyncExport(view);
+    },
+    applySearch: (text) => {
+      view.query = String(text || "");
+      const search = $(view.ids.search);
+      if (search) search.value = view.query;
       if (view.root) pvRender(view);
     },
     reRender: () => pvRender(view),
   });
   pvPreferenceCache.set(view.id, prefs);
   return prefs;
+}
+
+// Rebuild the Export split button after a saved layout is applied; its href
+// embeds the active order, filters, sort and frozen choice.
+function pvSyncExport(view) {
+  const host = $(view.ids.export);
+  if (host && typeof host.__flatRebuild === "function") host.__flatRebuild();
 }
 
 function pvColumnTools(view) {
@@ -109,24 +143,148 @@ function pvColumnTools(view) {
       setOrder: (order) => { view.flatColumnOrder = order; },
       getFilters: () => view.flatColumnFilters,
       setFilters: (filters) => { view.flatColumnFilters = filters; },
+      getSort: () => view.sort,
+      getSorts: () => view.flatSorts || [view.sort],
+      setSorts: (sorts) => {
+        view.flatSorts = sorts;
+        view.sort = sorts[0] || { key: view.defaultSort, dir: -1 };
+      },
+      getHidden: () => view.flatHiddenColumns,
+      getWidth: (key) => view.flatColumnWidths[key],
+      onResize: (column, width) => {
+        view.flatColumnWidths[column.key] = width;
+      },
+      onAutofit: (column) => view.flatColumns.autofit(column),
+      onResetWidth: (column) => {
+        delete view.flatColumnWidths[column.key];
+        pvPreferences(view).markDirty();
+        pvRender(view);
+      },
+      onHide: (column) => {
+        view.flatHiddenColumns = [...view.flatHiddenColumns, column.key];
+        pvPreferences(view).markDirty();
+        pvRender(view);
+      },
+      onShowHidden: () => {
+        view.flatHiddenColumns = [];
+        pvPreferences(view).markDirty();
+        pvRender(view);
+      },
+      onSort: (column, dir) => view.flatColumns.applySort(column, dir),
+      onFreezeCount: (column) => {
+        const keys = pvDisplayKeys(view);
+        view.flatFreezeCount = Math.max(0, keys.indexOf(column.key) + 1);
+        view.flatFreezeColumns = view.flatFreezeCount > 0;
+        pvPreferences(view).markDirty();
+        pvRender(view);
+      },
+      isLocked: (column) => pvDisplayKeys(view)
+        .slice(0, view.flatFreezeCount || 0)
+        .includes(String(column.key)),
+      isFreezeLocked: () => false,
+      isHideLocked: (column) => pvDisplayColumns(view).length <= 1
+        && pvDisplayColumns(view)[0]?.key === column.key,
+      getHeaderElement: (key) => document.querySelector(
+        `#${view.ids.grid} table.is-flat thead th[data-col="${key}"]`),
+      // Value lists read the unfiltered leaf snapshot so deselected values can
+      // always be selected again.
+      getRows: () => view.flatSourceRows || [],
       format: (value, fmt) => formatDrillValue(value, fmt),
-      isLocked: (column) => view.flatFreezeColumns
-        && (column.key === "code" || column.key === "name"),
-      onChange: () => pvPreferences(view).markDirty(),
+      onChange: () => {
+        pvPreferences(view).markDirty();
+        pvRenderExport(view);
+      },
       reRender: () => pvRender(view),
     });
   }
   return view.flatColumns;
 }
 
+// Keys in display order, used by freeze counts. `ordered()` does not consult
+// `isLocked`, so this cannot recurse.
+function pvDisplayKeys(view) {
+  const hidden = new Set(view.flatHiddenColumns || []);
+  return pvColumnTools(view).ordered(view.root?.columns || [])
+    .filter((column) => !hidden.has(column.key))
+    .map((column) => column.key);
+}
+
 function pvDisplayColumns(view) {
   const columns = view.root?.columns || [];
-  return view.density === "flat"
-    ? pvColumnTools(view).ordered(columns) : columns;
+  if (view.density !== "flat") return columns;
+  const hidden = new Set(view.flatHiddenColumns || []);
+  return pvColumnTools(view).ordered(columns)
+    .filter((column) => !hidden.has(column.key));
+}
+
+// Chips for every active filter, the search and hidden columns. The chip
+// actions mutate the view state exactly like the header tools do.
+function pvFilterBarConfig(view) {
+  const clearSearch = () => {
+    view.query = "";
+    view.queryExpanded = false;
+    const search = $(view.ids.search);
+    if (search) search.value = "";
+    pvRender(view);
+  };
+  return {
+    columns: view.root?.columns || [],
+    hidden: view.flatHiddenColumns || [],
+    filters: view.flatColumnFilters || {},
+    search: view.query,
+    onClearFilter: (key) => {
+      const next = { ...view.flatColumnFilters };
+      delete next[key];
+      view.flatColumnFilters = next;
+      pvPreferences(view).markDirty();
+      pvRender(view);
+    },
+    onClearSearch: clearSearch,
+    onUnhide: (key) => {
+      view.flatHiddenColumns = (view.flatHiddenColumns || [])
+        .filter((item) => item !== key);
+      pvPreferences(view).markDirty();
+      pvRender(view);
+    },
+    onClearAll: () => {
+      view.flatColumnFilters = {};
+      view.flatHiddenColumns = [];
+      view.query = "";
+      view.queryExpanded = false;
+      const search = $(view.ids.search);
+      if (search) search.value = "";
+      pvPreferences(view).markDirty();
+      pvRender(view);
+    },
+  };
 }
 
 let pvActiveView = null;
 let pvMenu = null;
+// Cell under the last right-click, used by "Filter by this value".
+let pvMenuCell = null;
+
+function pvSetFilterContext(row, col) {
+  const view = pvActiveView;
+  const state = pvFlatState;
+  if (!view || view.density !== "flat" || !state) {
+    pvMenuCell = null;
+    return;
+  }
+  const item = state.rows[row];
+  const column = state.columns[col];
+  if (!item || !column) {
+    pvMenuCell = null;
+    return;
+  }
+  const raw = item.cells?.[column.key];
+  const blank = raw === null || raw === undefined || raw === "";
+  pvMenuCell = {
+    column,
+    display: blank ? "" : String(formatDrillValue(raw, column.fmt) ?? ""),
+    blank,
+  };
+}
 let pvDocWired = false;
 
 function pvNodeKey(level, code) {
@@ -158,12 +316,16 @@ function pvReset(view) {
   view.query = "";
   view.queryExpanded = false;
   view.sort = { key: view.defaultSort, dir: -1 };
+  view.flatSorts = [{ key: view.defaultSort, dir: -1 }];
+  view.flatColumnWidths = {};
+  view.flatHiddenColumns = [];
+  view.flatFreezeCount = 2;
   view.expanding = false;
   view.flatLoaded = false;
   view.flatLoading = false;
   view.flatError = null;
   view.flatPriorExpanded = null;
-  view.flatPanel = readFlatPanelPreference();
+  view.flatPanel = readFlatPanelPreference(view.id);
   view.panelIndex = 0;
   pvFlatState = null;
   pvFlatFrame = 0;
@@ -253,16 +415,18 @@ function pvSyncButtons(view) {
   const expand = $(view.ids.expand);
   const collapse = $(view.ids.collapse);
   const flat = view.density === "flat";
+  // Flat has no group rows: hide Expand/Collapse instead of leaving dead
+  // buttons, so the layout picker and Panel toggle fit on one toolbar line.
   if (expand) {
-    expand.disabled = flat || view.expanding;
+    expand.hidden = flat;
+    expand.disabled = view.expanding;
     expand.textContent = view.expanding ? "Expanding…" : "Expand all";
-    expand.title = flat
-      ? "Not available in Flat — the sheet lists leaf rows without groups" : "";
+    expand.title = "";
   }
   if (collapse) {
-    collapse.disabled = flat;
-    collapse.title = flat
-      ? "Not available in Flat — the sheet lists leaf rows without groups" : "";
+    collapse.hidden = flat;
+    collapse.disabled = false;
+    collapse.title = "";
   }
   const panel = $(view.ids.panel);
   if (panel) {
@@ -278,9 +442,11 @@ function pvSyncButtons(view) {
 function pvTogglePanel(view) {
   if (view.density !== "flat") return;
   view.flatPanel = !view.flatPanel;
-  setFlatPanelPreference(view.flatPanel);
+  setFlatPanelPreference(view.flatPanel, view.id);
   pvSyncButtons(view);
   pvRender(view);
+  // Panel mode is part of the saved layout.
+  pvPreferences(view).markDirty();
 }
 
 async function pvToggle(view, row) {
@@ -476,14 +642,30 @@ function pvAttachView(view, rows) {
   return rows;
 }
 
-function pvApplySort(view, key) {
+// `direction` is 1/-1 for an explicit sort, 0 to append/remove the key in the
+// multi-key sort, or null to toggle the primary key (plain header click).
+function pvApplySort(view, key, direction = null) {
   const current = view.sort;
-  view.sort = {
-    key,
-    dir: current.key === key ? -current.dir : -1,
-  };
+  const sorts = [...(view.flatSorts || [])];
+  if (direction === 0) {
+    const existing = sorts.findIndex((entry) => entry.key === key);
+    if (existing >= 0) sorts.splice(existing, 1);
+    else sorts.push({ key, dir: 1 });
+  } else {
+    const existing = sorts.findIndex((entry) => entry.key === key);
+    const dir = direction === 1 || direction === -1
+      ? direction
+      : (current.key === key && existing >= 0 ? -sorts[existing].dir : -1);
+    if (existing >= 0) sorts.splice(existing, 1);
+    sorts.unshift({ key, dir });
+  }
+  view.flatSorts = sorts.slice(0, 4);
+  view.sort = view.flatSorts[0] || { key: view.defaultSort, dir: -1 };
   pvRender(view);
-  if (view.density === "flat") pvPreferences(view).markDirty();
+  if (view.density === "flat") {
+    pvPreferences(view).markDirty();
+    pvRenderExport(view);
+  }
 }
 
 function pvHeaderSpecCell(view, cell) {
@@ -557,7 +739,7 @@ function pvFlatGroupStarts(view) {
     .map((cell) => cell.sort));
 }
 
-function pvFlatFilteredRows(view, rows) {
+function pvFlatFilteredRows(view, rows, columns = null) {
   let filtered = rows;
   const query = view.query.trim().toLowerCase();
   if (query) {
@@ -566,7 +748,8 @@ function pvFlatFilteredRows(view, rows) {
         .toLowerCase().includes(query));
   }
   return pvColumnTools(view).filterRows(
-    filtered, view.flatColumnFilters || {});
+    filtered, view.flatColumnFilters || {},
+    columns || pvDisplayColumns(view));
 }
 
 function pvFlatLeafRows(view, filtered = true) {
@@ -585,7 +768,13 @@ function pvFlatLeafRows(view, filtered = true) {
     return { ...row, pathText: path.join(" ") };
   });
   const arranged = pvArrange(view, rows);
-  return filtered ? pvFlatFilteredRows(view, arranged) : arranged;
+  // Flat is one global sheet: honour every Shift-click sort key, not just the
+  // primary one used by the grouped tree views.
+  const sorted = view.density === "flat"
+    ? flatSortRows(arranged, view.flatSorts?.length
+      ? view.flatSorts : [view.sort], pvSortValue)
+    : arranged;
+  return filtered ? pvFlatFilteredRows(view, sorted) : sorted;
 }
 
 function pvSelectRow(row, extend = false) {
@@ -607,18 +796,16 @@ function pvFlatHeaderCell(view, column, groupStarts) {
   if (view.density === "flat") pvColumnTools(view).decorateHeader(th, column);
   if (column.description) th.title = column.description;
   if (groupStarts.has(column.key)) th.classList.add("pv-level-group");
-  if (view.flatFreezeColumns && column.key === "code") {
-    th.classList.add("flat-pin-code");
-  }
-  if (view.flatFreezeColumns && column.key === "name") {
-    th.classList.add("flat-pin-name");
-  }
   const arrow = document.createElement("span");
   arrow.className = "arrow";
-  arrow.textContent = view.sort.key === column.key
-    ? (view.sort.dir === 1 ? " ▲" : " ▼") : "";
+  arrow.textContent = view.density === "flat"
+    ? flatSortArrow(view.flatSorts?.length ? view.flatSorts : [view.sort],
+      column.key)
+    : (view.sort.key === column.key
+      ? (view.sort.dir === 1 ? " ▲" : " ▼") : "");
   th.appendChild(arrow);
-  th.addEventListener("click", () => pvApplySort(view, column.key));
+  th.addEventListener("click", (event) => pvApplySort(
+    view, column.key, event.shiftKey ? 0 : null));
   return th;
 }
 
@@ -632,13 +819,13 @@ function pvFlatStatusRow(tbody, columns, message) {
   tbody.appendChild(tr);
 }
 
-// Flat rows are a windowed sheet, exactly like the hierarchy drill. The fixed
-// geometry must match the stylesheet; every flat row is 21px high and the two
-// sticky header rows add up to 38px. A 10k-row product or matrix Flat report
-// therefore mounts roughly one screen of cells, not 10k × column cells.
-const PV_FLAT_ROW_HEIGHT = 21;
-const PV_FLAT_HEADER_HEIGHT = 38;
-const PV_FLAT_OVERSCAN = 10;
+// Flat rows are a windowed sheet, exactly like the hierarchy drill. Geometry
+// comes from grid-mechanics.js so both sheets share one contract. A 10k-row
+// product or matrix Flat report therefore mounts roughly one screen of cells,
+// not 10k × column cells.
+const PV_FLAT_ROW_HEIGHT = FLAT_ROW_HEIGHT;
+const PV_FLAT_HEADER_HEIGHT = FLAT_HEADER_HEIGHT;
+const PV_FLAT_OVERSCAN = FLAT_OVERSCAN;
 let pvFlatState = null;
 let pvFlatFrame = 0;
 let pvFlatResizeObserver = null;
@@ -670,6 +857,7 @@ function pvFlatSpacer(height, columnCount) {
   const tr = document.createElement("tr");
   tr.className = "flat-spacer";
   tr.setAttribute("aria-hidden", "true");
+  tr.setAttribute("role", "presentation");
   const td = document.createElement("td");
   td.colSpan = columnCount;
   td.style.height = `${Math.max(0, height)}px`;
@@ -677,7 +865,7 @@ function pvFlatSpacer(height, columnCount) {
   return tr;
 }
 
-function pvFlatRow(view, row, rowIndex, columns, groupStarts) {
+function pvFlatRow(view, row, rowIndex, columns, groupStarts, offsets = []) {
   const tr = document.createElement("tr");
   tr.className = `drill-row drill-row-${PV_CLASS[row.level] || "advisor"}`;
   tr.dataset.row = String(rowIndex);
@@ -700,6 +888,7 @@ function pvFlatRow(view, row, rowIndex, columns, groupStarts) {
   columns.forEach((column, columnIndex) => {
     const td = pvCellNode(column, row.cells, flatRow, columnIndex);
     if (groupStarts.has(column.key)) td.classList.add("pv-level-group");
+    flatDecorateFrozen(td, columnIndex, offsets, 3);
     tr.appendChild(td);
   });
   return tr;
@@ -708,8 +897,10 @@ function pvFlatRow(view, row, rowIndex, columns, groupStarts) {
 function pvRenderFlatBody(force = false) {
   const state = pvFlatState;
   if (!state) return;
-  const { view, host, tbody, columns, rows, groupStarts } = state;
+  const { view, host, tbody, columns, rows, groupStarts, offsets } = state;
   const rowCount = rows.length;
+  const rowHeight = state.rowHeight || PV_FLAT_ROW_HEIGHT;
+  const headerHeight = state.headerHeight || PV_FLAT_HEADER_HEIGHT;
   if (!rowCount) {
     if (!force && state.empty) return;
     state.empty = true;
@@ -725,15 +916,12 @@ function pvRenderFlatBody(force = false) {
   }
   state.empty = false;
   const scrollTop = Math.max(0, host.scrollTop);
-  const viewport = Math.max(PV_FLAT_ROW_HEIGHT,
-    host.clientHeight - PV_FLAT_HEADER_HEIGHT);
-  const first = Math.min(rowCount - 1,
-    Math.floor(scrollTop / PV_FLAT_ROW_HEIGHT));
-  const visible = Math.ceil(viewport / PV_FLAT_ROW_HEIGHT);
+  const viewport = Math.max(rowHeight, host.clientHeight - headerHeight);
+  const first = Math.min(rowCount - 1, Math.floor(scrollTop / rowHeight));
+  const visible = Math.ceil(viewport / rowHeight);
   const start = Math.max(0, first - PV_FLAT_OVERSCAN);
   const end = Math.min(rowCount, first + visible + PV_FLAT_OVERSCAN);
   if (!force && start === state.start && end === state.end) {
-    if (pvSelection.anchor) pvApplySelection();
     return;
   }
   state.start = start;
@@ -741,15 +929,15 @@ function pvRenderFlatBody(force = false) {
   const fragment = document.createDocumentFragment();
   if (start > 0) {
     fragment.appendChild(pvFlatSpacer(
-      start * PV_FLAT_ROW_HEIGHT, columns.length + 1));
+      start * rowHeight, columns.length + 1));
   }
   for (let index = start; index < end; index += 1) {
     fragment.appendChild(pvFlatRow(
-      view, rows[index], index, columns, groupStarts));
+      view, rows[index], index, columns, groupStarts, state.offsets));
   }
   if (end < rowCount) {
     fragment.appendChild(pvFlatSpacer(
-      (rowCount - end) * PV_FLAT_ROW_HEIGHT, columns.length + 1));
+      (rowCount - end) * rowHeight, columns.length + 1));
   }
   tbody.replaceChildren(fragment);
   pvApplySelection();
@@ -769,13 +957,15 @@ function pvEnsureFlatCellVisible(row, col) {
   const state = pvFlatState;
   if (!state.rows.length) return false;
   const host = state.host;
-  const rowTop = row * PV_FLAT_ROW_HEIGHT;
-  const rowBottom = rowTop + PV_FLAT_ROW_HEIGHT;
-  const viewTop = host.scrollTop + PV_FLAT_HEADER_HEIGHT;
+  const rowHeight = state.rowHeight || PV_FLAT_ROW_HEIGHT;
+  const headerHeight = state.headerHeight || PV_FLAT_HEADER_HEIGHT;
+  const rowTop = row * rowHeight;
+  const rowBottom = rowTop + rowHeight;
+  const viewTop = host.scrollTop + headerHeight;
   const viewBottom = host.scrollTop + host.clientHeight;
   let moved = false;
   if (rowTop < viewTop) {
-    host.scrollTop = Math.max(0, rowTop - PV_FLAT_HEADER_HEIGHT);
+    host.scrollTop = Math.max(0, rowTop - headerHeight);
     moved = true;
   } else if (rowBottom > viewBottom) {
     host.scrollTop = Math.max(0, rowBottom - host.clientHeight);
@@ -821,7 +1011,10 @@ function pvRenderPanel(view) {
   pvFlatResizeObserver = null;
   const columns = pvDisplayColumns(view);
   const allRows = view.flatLoaded ? pvFlatLeafRows(view, false) : [];
+  view.flatSourceRows = allRows;
   const rows = view.flatLoaded ? pvFlatFilteredRows(view, allRows) : [];
+  renderFlatFilterBar(
+    host.closest(".drill-report"), pvFilterBarConfig(view));
   view.panelIndex = renderFlatPanel(host, {
     rows, columns,
     index: view.panelIndex,
@@ -839,7 +1032,8 @@ function pvRenderPanel(view) {
     renderValue: (column, row) => pvPanelValue(column, row),
     onIndex: (index) => { view.panelIndex = index; },
     onSort: (column) => pvApplySort(view, column.key),
-    onFilter: (button, column) => pvColumnTools(view).openPopover(button, column),
+    onFilter: (button, column) => pvColumnTools(view).openValueList(
+      button, column, view.flatSourceRows || []),
     emptyTitle: view.flatLoading ? "Loading leaf rows" : "No leaf rows",
     emptyMessage: !view.flatLoaded
       ? (view.flatLoading
@@ -861,9 +1055,12 @@ function pvRenderFlat(view) {
   const scrollLeft = host.scrollLeft;
   const columns = pvDisplayColumns(view);
   const allRows = view.flatLoaded ? pvFlatLeafRows(view, false) : [];
+  view.flatSourceRows = allRows;
   const rows = view.flatLoaded ? pvFlatFilteredRows(view, allRows) : [];
   const groupStarts = pvFlatGroupStarts(view);
   pvFlatState = null;
+  renderFlatFilterBar(
+    host.closest(".drill-report"), pvFilterBarConfig(view));
   const table = document.createElement("table");
   table.className = `grid dgrid-table drill-table product-grid is-flat `
     + `${view.tableClass}`
@@ -872,17 +1069,25 @@ function pvRenderFlat(view) {
   table.setAttribute("aria-label",
     "Excel-style product leaves. Row numbers and column letters select whole " +
     "rows or columns; drag across cells and press Ctrl+C to copy.");
+  table.setAttribute("aria-rowcount",
+    String((view.flatLoaded ? rows.length : 0) + 2));
+  table.setAttribute("aria-colcount", String(columns.length + 1));
 
   const colgroup = document.createElement("colgroup");
   const gutter = document.createElement("col");
   gutter.style.width = "42px";
   colgroup.appendChild(gutter);
-  columns.forEach((column) => {
+  const widths = columns.map((column) => pvColumnTools(view).widthFor(
+    column, pvFlatColumnWidth(view, column)));
+  columns.forEach((column, index) => {
     const col = document.createElement("col");
-    col.style.width = `${pvFlatColumnWidth(view, column)}px`;
+    col.style.width = `${widths[index]}px`;
     colgroup.appendChild(col);
   });
   table.appendChild(colgroup);
+  const freezeCount = view.flatFreezeColumns ? view.flatFreezeCount : 0;
+  const offsets = flatFreezeOffsets(columns, freezeCount,
+    (column, index) => widths[index]);
 
   const thead = document.createElement("thead");
   const letterRow = document.createElement("tr");
@@ -905,12 +1110,7 @@ function pvRenderFlat(view) {
       event.preventDefault();
       pvSelectColumn(index, event.shiftKey);
     });
-    if (view.flatFreezeColumns && column.key === "code") {
-      th.classList.add("flat-pin-code");
-    }
-    if (view.flatFreezeColumns && column.key === "name") {
-      th.classList.add("flat-pin-name");
-    }
+    flatDecorateFrozen(th, index, offsets, 8);
     letterRow.appendChild(th);
   });
   const colRow = document.createElement("tr");
@@ -919,8 +1119,10 @@ function pvRenderFlat(view) {
   gutterHead.className = "flat-gutter-head";
   gutterHead.scope = "col";
   colRow.appendChild(gutterHead);
-  columns.forEach((column) => {
-    colRow.appendChild(pvFlatHeaderCell(view, column, groupStarts));
+  columns.forEach((column, index) => {
+    const th = pvFlatHeaderCell(view, column, groupStarts);
+    flatDecorateFrozen(th, index, offsets, 7);
+    colRow.appendChild(th);
   });
   thead.append(letterRow, colRow);
   table.appendChild(thead);
@@ -944,10 +1146,18 @@ function pvRenderFlat(view) {
   }
 
   pvFlatState = {
-    view, host, table, tbody, columns, rows, groupStarts,
+    view, host, table, tbody, columns, rows, groupStarts, offsets,
     start: -1, end: -1, empty: false,
+    headerHeight: flatMeasureHeader(thead, PV_FLAT_HEADER_HEIGHT),
+    rowHeight: PV_FLAT_ROW_HEIGHT,
   };
   pvRenderFlatBody(true);
+  const firstRow = tbody.querySelector("tr.drill-row");
+  const measured = flatMeasureRow(firstRow, PV_FLAT_ROW_HEIGHT);
+  if (measured !== pvFlatState.rowHeight) {
+    pvFlatState.rowHeight = measured;
+    pvRenderFlatBody(true);
+  }
   pvFlatResizeObserver?.disconnect();
   if (typeof ResizeObserver !== "undefined") {
     pvFlatResizeObserver = new ResizeObserver(() => {
@@ -1205,13 +1415,27 @@ function pvOpenMenu(x, y) {
   const hasSelection = Boolean(pvSelection.anchor);
   pvMenu.querySelectorAll('[data-action="copy"], [data-action="clear"]')
     .forEach((item) => { item.disabled = !hasSelection; });
+  const filterable = pvActiveView?.density === "flat"
+    && Boolean(pvMenuCell);
+  pvMenu.querySelectorAll(
+    '[data-action="filter-value"], [data-action="exclude-value"]')
+    .forEach((item) => { item.hidden = !filterable; });
+  pvMenu.querySelectorAll(".flat-only.menu-sep").forEach(
+    (item) => { item.hidden = !filterable; });
+  if (filterable) {
+    const label = pvMenuCell.blank ? "(Blanks)" : pvMenuCell.display;
+    pvMenu.querySelector('[data-action="filter-value"]').textContent =
+      `Filter by “${label}”`;
+    pvMenu.querySelector('[data-action="exclude-value"]').textContent =
+      `Exclude “${label}”`;
+  }
   pvMenu.hidden = false;
   pvMenu.style.left = "0px";
   pvMenu.style.top = "0px";
   const rect = pvMenu.getBoundingClientRect();
   pvMenu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - rect.width - 8))}px`;
   pvMenu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - rect.height - 8))}px`;
-  pvMenu.querySelector('[role="menuitem"]:not([disabled])')?.focus();
+  pvMenu.querySelector('[role="menuitem"]:not([disabled]):not([hidden])')?.focus();
 }
 
 function pvEnsureMenu() {
@@ -1226,6 +1450,9 @@ function pvEnsureMenu() {
     <button type="button" role="menuitem" data-action="copy">Copy<span class="menu-shortcut">Ctrl+C</span></button>
     <button type="button" role="menuitem" data-action="select-all">Select all<span class="menu-shortcut">Ctrl+A</span></button>
     <div class="menu-sep" role="separator"></div>
+    <button type="button" role="menuitem" data-action="filter-value">Filter by this value</button>
+    <button type="button" role="menuitem" data-action="exclude-value">Exclude this value</button>
+    <div class="menu-sep flat-only" role="separator"></div>
     <button type="button" role="menuitem" data-action="clear">Clear selection<span class="menu-shortcut">Esc</span></button>`;
   document.body.appendChild(pvMenu);
   pvMenu.addEventListener("click", async (event) => {
@@ -1235,7 +1462,12 @@ function pvEnsureMenu() {
     pvCloseMenu();
     if (action === "copy") await pvCopySelection();
     else if (action === "select-all") pvSelectAllCells();
-    else if (action === "clear") pvClearSelection();
+    else if (action === "filter-value" || action === "exclude-value") {
+      if (pvMenuCell) {
+        pvColumnTools(pvActiveView).filterByCell(
+          pvMenuCell.column, pvMenuCell.display, action === "exclude-value");
+      }
+    } else if (action === "clear") pvClearSelection();
   });
   pvMenu.addEventListener("keydown", (event) => {
     const items = [...pvMenu.querySelectorAll('[role="menuitem"]:not([disabled])')];
@@ -1452,14 +1684,25 @@ function pvExportHref(view, layout) {
   if (state.asOf) params.set("as_of", state.asOf);
   params.set("attribution", state.attribution);
   params.set("layout", layout);
+  if (layout === "report" && view.density === "flat") {
+    flatAppendLayout(params, {
+      column_order: view.flatColumnOrder,
+      filters: view.flatColumnFilters,
+      sort: view.sort,
+      sorts: view.flatSorts,
+      column_widths: view.flatColumnWidths,
+      hidden_columns: view.flatHiddenColumns,
+      freeze_columns: view.flatFreezeColumns,
+      freeze_count: view.flatFreezeCount,
+      search: view.query,
+    });
+  }
   return `${base}?${params}`;
 }
 
-function pvRenderExport(view) {
-  const host = $(view.ids.export);
-  if (!host) return;
+function pvExportItems(view) {
   const matrix = view.endpoint.endsWith("/matrix");
-  renderExportControl(host, [
+  return [
     {
       label: "XLSB",
       description: matrix
@@ -1474,20 +1717,28 @@ function pvRenderExport(view) {
       href: pvExportHref(view, "simple"),
       title: "Export the complete leaf table to XLSB as a plain table",
     },
-  ]);
+  ];
+}
+
+function pvRenderExport(view) {
+  flatRefreshExport($(view.ids.export), () => pvExportItems(view));
 }
 
 function pvWire(view) {
   const search = $(view.ids.search);
-  search?.addEventListener("input", (event) => {
-    view.query = event.target.value;
-    if (!view.query.trim()) view.queryExpanded = false;
+  const debounced = flatDebounce(() => {
     pvRender(view);
     if (view.density !== "flat" && view.query.trim().length >= 2
         && !view.queryExpanded) {
       view.queryExpanded = true;
       void pvExpandAll(view);
     }
+  }, 140);
+  view.searchDebounce = debounced;
+  search?.addEventListener("input", (event) => {
+    view.query = event.target.value;
+    if (!view.query.trim()) view.queryExpanded = false;
+    debounced();
   });
   $(view.ids.expand)?.addEventListener("click", () => void pvExpandAll(view));
   $(view.ids.collapse)?.addEventListener("click", () => pvCollapseAll(view));
@@ -1502,7 +1753,7 @@ function pvWire(view) {
   const prefs = pvPreferences(view);
   prefs.mount(document.querySelector("#custom-page .drill-toolbar"));
   prefs.setVisible(view.density === "flat");
-  void prefs.load();
+  void prefs.load().then(() => pvRenderExport(view));
 }
 
 async function pvLoad(view) {

@@ -301,7 +301,46 @@ async def test_product_export_contains_every_leaf(
     finally:
         Path(result.path).unlink(missing_ok=True)
 
-async def test_product_tree_handles_ten_thousand_products() -> None:
+async def test_product_export_applies_flat_layout(service: ReportService) -> None:
+    """Hidden columns, widths and the freeze prefix reach the workbook."""
+    import base64
+    import json
+    import zipfile
+    from pathlib import Path
+
+    from xlspy import ExcelReader
+
+    from app.services.export_service import ExportService, parse_flat_layout
+
+    payload = {
+        "column_order": ["name", "code", "group", "subgroup"],
+        "filters": {},
+        "sorts": [{"key": "amount", "dir": -1}, {"key": "name", "dir": 1}],
+        "hidden_columns": ["deals"],
+        "column_widths": {"name": 320},
+        "freeze_count": 2,
+        "freeze_columns": True,
+    }
+    encoded = base64.urlsafe_b64encode(
+        json.dumps(payload).encode()).decode().rstrip("=")
+    export_service = ExportService(service)
+    result = await export_service.export_product(
+        "product_drill", "xlsx", "2025-09", "2025-10", FULL_USER,
+        flat_layout=parse_flat_layout(encoded))
+    try:
+        with ExcelReader(result.path) as reader:
+            rows = reader.read_all(reader.get_sheet_names()[0])
+        with zipfile.ZipFile(result.path) as archive:
+            xml = archive.read("xl/worksheets/sheet1.xml").decode()
+    finally:
+        Path(result.path).unlink(missing_ok=True)
+    header = rows[2]
+    assert header[:3] == ["Name", "Code", "Group"]
+    assert "Deals" not in header
+    # Two frozen columns (Name, Code) after the title/subtitle rows.
+    assert 'xSplit="2" ySplit="3"' in xml
+
+
     """The bulk tree must stay one pass for a 10k-product catalogue."""
     products = [
         [index, f"P{index:05d}", f"Product {index}", f"Group {index % 10}",

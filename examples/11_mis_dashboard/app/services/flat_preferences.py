@@ -71,7 +71,15 @@ def _check_name(name: str) -> str:
 
 def _check_state(
     column_order: Any, filters: Any, sort: Any, freeze_columns: Any,
-) -> tuple[list[str], dict[str, str], dict[str, Any] | None, bool]:
+    *,
+    sorts: Any = None,
+    column_widths: Any = None,
+    hidden_columns: Any = None,
+    search: Any = "",
+    freeze_count: Any = 2,
+    panel: Any = False,
+) -> tuple[list[str], dict[str, str], dict[str, Any] | None, bool,
+           list[dict[str, Any]], dict[str, int], list[str], str, int, bool]:
     if not isinstance(column_order, list):
         raise FlatPreferenceError("column_order must be a list")
     if len(column_order) > _MAX_COLUMNS:
@@ -109,9 +117,63 @@ def _check_state(
             raise FlatPreferenceError("sort.dir must be -1 or 1")
         clean_sort = {"key": sort_key, "dir": int(direction)}
 
+    clean_sorts: list[dict[str, Any]] = []
+    if sorts is not None:
+        if not isinstance(sorts, list) or len(sorts) > 4:
+            raise FlatPreferenceError("sorts must be a list of up to 4 keys")
+        for entry in sorts:
+            if not isinstance(entry, dict):
+                raise FlatPreferenceError("sorts contains an invalid entry")
+            key = str(entry.get("key") or "").strip()
+            direction = entry.get("dir")
+            if not key or len(key) > 100 or direction not in (-1, 1):
+                raise FlatPreferenceError("sorts contains an invalid key")
+            item = {"key": key, "dir": int(direction)}
+            if item not in clean_sorts:
+                clean_sorts.append(item)
+    if clean_sort is None and clean_sorts:
+        clean_sort = clean_sorts[0]
+
+    clean_widths: dict[str, int] = {}
+    if column_widths is not None:
+        if not isinstance(column_widths, dict):
+            raise FlatPreferenceError("column_widths must be an object")
+        if len(column_widths) > _MAX_COLUMNS:
+            raise FlatPreferenceError("Too many column widths")
+        for key, value in column_widths.items():
+            clean_key = str(key or "").strip()
+            if not clean_key or len(clean_key) > 100:
+                raise FlatPreferenceError("column_widths has an invalid key")
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise FlatPreferenceError("column_widths values must be integers")
+            if not 40 <= value <= 900:
+                raise FlatPreferenceError(
+                    "column width must be between 40 and 900 pixels")
+            clean_widths[clean_key] = value
+
+    clean_hidden: list[str] = []
+    if hidden_columns is not None:
+        if not isinstance(hidden_columns, list) or len(hidden_columns) > _MAX_COLUMNS:
+            raise FlatPreferenceError("hidden_columns must be a short list")
+        for key in hidden_columns:
+            value = str(key or "").strip()
+            if not value or len(value) > 100:
+                raise FlatPreferenceError("hidden_columns has an invalid key")
+            if value not in clean_hidden:
+                clean_hidden.append(value)
+
+    clean_search = str(search or "")[:200]
+    if freeze_count is not None:
+        if isinstance(freeze_count, bool) or not isinstance(freeze_count, int):
+            raise FlatPreferenceError("freeze_count must be an integer")
+        if not 0 <= freeze_count <= 50:
+            raise FlatPreferenceError("freeze_count must be between 0 and 50")
+    if not isinstance(panel, bool):
+        raise FlatPreferenceError("panel must be a boolean")
     if not isinstance(freeze_columns, bool):
         raise FlatPreferenceError("freeze_columns must be a boolean")
-    return order, clean_filters, clean_sort, freeze_columns
+    return (order, clean_filters, clean_sort, freeze_columns, clean_sorts,
+            clean_widths, clean_hidden, clean_search, freeze_count, panel)
 
 
 class FlatPreferenceService:
@@ -174,7 +236,13 @@ class FlatPreferenceService:
             "column_order": [],
             "filters": {},
             "sort": None,
+            "sorts": [],
+            "column_widths": {},
+            "hidden_columns": [],
+            "search": "",
             "freeze_columns": True,
+            "freeze_count": 2,
+            "panel": False,
             "updated_at": None,
             "builtin": True,
         }
@@ -187,17 +255,27 @@ class FlatPreferenceService:
 
     async def save(self, user: str, report: str, name: str,
                    column_order: Any, filters: Any, sort: Any,
-                   freeze_columns: Any = True) -> dict[str, Any]:
+                   freeze_columns: Any = True, *,
+                   sorts: Any = None, column_widths: Any = None,
+                   hidden_columns: Any = None, search: Any = "",
+                   freeze_count: Any = 2, panel: Any = False) -> dict[str, Any]:
         _check_report(report)
         clean_name = _check_name(name)
-        order, clean_filters, clean_sort, freeze = _check_state(
-            column_order, filters, sort, freeze_columns)
+        (order, clean_filters, clean_sort, freeze, clean_sorts, widths,
+         hidden, clean_search, clean_freeze_count,
+         clean_panel) = _check_state(
+            column_order, filters, sort, freeze_columns,
+            sorts=sorts, column_widths=column_widths,
+            hidden_columns=hidden_columns, search=search,
+            freeze_count=freeze_count, panel=panel)
         if self._cache is None:
             raise FlatPreferenceError("Flat layout persistence is disabled")
         async with self._lock:
             return await asyncio.to_thread(
                 self._save_sync, user, report, clean_name,
-                order, clean_filters, clean_sort, freeze)
+                order, clean_filters, clean_sort, freeze,
+                clean_sorts, widths, hidden, clean_search,
+                clean_freeze_count, clean_panel)
 
     async def activate(self, user: str, report: str,
                        name: str) -> dict[str, Any]:
@@ -261,8 +339,11 @@ class FlatPreferenceService:
 
     def _save_sync(self, user: str, report: str, name: str,
                    column_order: list[str], filters: dict[str, str],
-                   sort: dict[str, Any] | None,
-                   freeze_columns: bool) -> dict[str, Any]:
+                   sort: dict[str, Any] | None, freeze_columns: bool,
+                   sorts: list[dict[str, Any]],
+                   column_widths: dict[str, int],
+                   hidden_columns: list[str], search: str,
+                   freeze_count: int, panel: bool) -> dict[str, Any]:
         assert self._cache is not None
         names = self._names(user, report)
         for existing in names:
@@ -278,7 +359,13 @@ class FlatPreferenceService:
             "column_order": column_order,
             "filters": filters,
             "sort": sort,
+            "sorts": sorts,
+            "column_widths": column_widths,
+            "hidden_columns": hidden_columns,
+            "search": search,
             "freeze_columns": freeze_columns,
+            "freeze_count": freeze_count,
+            "panel": panel,
             "updated_at": _now(),
             "builtin": False,
         }
@@ -379,6 +466,12 @@ class FlatPreferenceService:
                 if isinstance(payload, dict):
                     config = dict(payload)
                     config.setdefault("freeze_columns", True)
+                    config.setdefault("sorts", [])
+                    config.setdefault("column_widths", {})
+                    config.setdefault("hidden_columns", [])
+                    config.setdefault("search", "")
+                    config.setdefault("freeze_count", 2)
+                    config.setdefault("panel", False)
                     configs.append(config)
         return {
             "report": report,

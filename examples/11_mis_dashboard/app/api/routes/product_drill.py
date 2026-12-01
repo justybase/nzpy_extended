@@ -15,7 +15,7 @@ from app.api.deps import (get_current_user, get_export_service,
 from app.core.roles import SessionUser
 from app.schemas.product_drill import MatrixLevelResponse, ProductLevelResponse
 from app.services import reporting
-from app.services.export_service import ExportService, MEDIA_TYPES
+from app.services.export_service import ExportService, parse_flat_layout, MEDIA_TYPES
 from app.services.hierarchy_drill import HierarchyKeyNotFound
 from app.services.product_drill import ProductKeyNotFound
 from app.services.product_matrix import MatrixKeyNotFound
@@ -99,6 +99,8 @@ async def product_export(
     as_of: str | None = Query(default=None),
     attribution: str = Query(default="historical"),
     layout: str = Query(default="report", pattern="^(report|simple)$"),
+    flat: str | None = Query(default=None),
+    flat_q: str | None = Query(default=None),
     export_service: ExportService = Depends(get_export_service),
     user: SessionUser = Depends(get_current_user),
 ) -> FileResponse:
@@ -107,7 +109,7 @@ async def product_export(
     try:
         result = await export_service.export_product(
             "product_drill", fmt, from_, to, user, as_of, attribution,
-            layout=layout)
+            layout=layout, flat_layout=parse_flat_layout(flat, flat_q))
     except (ProductKeyNotFound, reporting.DataNotReady,
             nzpy.Error, ValueError) as exc:
         raise _errors(exc) from None
@@ -128,6 +130,8 @@ async def matrix_export(
     as_of: str | None = Query(default=None),
     attribution: str = Query(default="historical"),
     layout: str = Query(default="report", pattern="^(report|simple)$"),
+    flat: str | None = Query(default=None),
+    flat_q: str | None = Query(default=None),
     export_service: ExportService = Depends(get_export_service),
     user: SessionUser = Depends(get_current_user),
 ) -> FileResponse:
@@ -136,7 +140,8 @@ async def matrix_export(
     view = "product_nested" if detail == "subgroup" else "product_matrix"
     try:
         result = await export_service.export_product(
-            view, fmt, from_, to, user, as_of, attribution, layout=layout)
+            view, fmt, from_, to, user, as_of, attribution, layout=layout,
+            flat_layout=parse_flat_layout(flat, flat_q))
     except (MatrixKeyNotFound, HierarchyKeyNotFound, reporting.DataNotReady,
             nzpy.Error, ValueError) as exc:
         raise _errors(exc) from None

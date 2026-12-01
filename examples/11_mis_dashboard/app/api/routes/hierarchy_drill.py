@@ -14,7 +14,7 @@ from app.api.deps import get_current_user, get_export_service, get_report_servic
 from app.core.roles import SessionUser
 from app.schemas.hierarchy_drill import HierarchyLevelResponse
 from app.services import reporting
-from app.services.export_service import ExportService
+from app.services.export_service import ExportService, parse_flat_layout
 from app.services.hierarchy_drill import HierarchyKeyNotFound
 from app.services.report_service import ReportService
 
@@ -97,12 +97,15 @@ async def export_hierarchy(
     as_of: str | None = Query(default=None),
     attribution: str = Query(default="historical"),
     layout: str = Query(default="report", pattern="^(report|simple)$"),
+    flat: str | None = Query(default=None),
+    flat_q: str | None = Query(default=None),
     export_service: ExportService = Depends(get_export_service),
     user: SessionUser = Depends(get_current_user),
 ) -> FileResponse:
     try:
         result = await export_service.export_hierarchy(
-            fmt, from_, to, user, as_of, attribution, layout=layout)
+            fmt, from_, to, user, as_of, attribution, layout=layout,
+            flat_layout=parse_flat_layout(flat, flat_q))
     except reporting.DataNotReady as exc:
         raise HTTPException(503, str(exc)) from None
     except nzpy.Error as exc:

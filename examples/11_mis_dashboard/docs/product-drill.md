@@ -206,14 +206,24 @@ published. A warm restart serves the first click without querying Netezza.
 - `Compact`, `Comfortable` and `Flat` are available on every product page.
   Compact/Comfortable keep the lazy tree; Flat expands the tree once, lists
   only leaf rows (products or advisors) with a row-number gutter and column
-  letters, and disables Expand/Collapse. The choice is saved in `localStorage`.
+  letters, and hides Expand/Collapse. The choice is saved in `localStorage`.
   The Flat sheet uses the same `GridSelectionController` and `FlatColumnTools`
-  as the hierarchy drill: Ctrl+Arrow edge jumps, drag grips to reorder columns,
-  funnel filters with numeric comparisons, and per-column type badges.
-  Every product report has its own saved layouts (column order, filters, sort
-  and the freeze checkbox for `Code`/`Name`). The toolbar picker switches
-  between named layouts, can mark one as the report default, and always offers
-  the built-in `Default`/`Clean`; see
+  as the hierarchy drill: Ctrl+Arrow edge jumps, drag grips (or `Alt+←/→` on
+  the focused grip) to reorder columns, and per-column type badges. The funnel
+  opens an Excel-style AutoFilter value list — search, tri-state
+  `(Select all)`, `Deselect all`, `Clear filter`, `Custom filter…`, per-value
+  checkboxes with row counts, `Apply`/`Cancel`. `Custom filter…` has an operator
+  menu (contains, equals, does not equal, begins/ends with, greater/less than,
+  between) instead of requiring typed syntax; numeric and date columns also get
+  `Number filters…`/`Date filters…` with Between, Today, This month, This
+  quarter and Last 12 months. Right-clicking a cell offers `Filter by “value”`
+  and `Exclude “value”`. The `⋮` header menu sorts, filters, hides, freezes up
+  to that column and autofits; the header edge resizes columns. Every product
+  report has its own saved layouts (column order, widths, filters, multi-key
+  sort, hidden columns, frozen prefix, panel mode and search). The toolbar
+  picker switches between named layouts, can mark one as the report default,
+  and always offers the built-in `Default`/`Clean`; `Link` copies a shareable
+  URL and `JSON`/`Import` exchange a layout file. See
   [`flat-preferences.md`](flat-preferences.md).
 - The nested matrix fixes each header row at 21px so the sticky offsets match
   the three `rowspan`/`colspan` levels. `Code` and `Name` remain frozen; the
@@ -224,7 +234,14 @@ published. A warm restart serves the first click without querying Netezza.
   `XLSB` or plain `XLSB simple`; the workbook adds `Group`/`Subgroup` (product
   drill) or `Region`/`Branch` (matrix) context columns so the Flat path is not
   lost. Numbers stay raw and column labels include the full
-  `Group · Subgroup` context.
+  `Group · Subgroup` context. In Flat, the styled download mirrors the active
+  layout: column order, widths, hidden columns, value filters, multi-key sort,
+  frozen prefix and search are sent as a validated `flat`/`flat_q` query pair
+  and applied to the sheet. The engine compares the same rendered labels the
+  sheet's value list stores (`2 216 953`, `86,6%`), keeps blanks last in both
+  directions, follows Polish collation for text and limits search to identity
+  text plus the group/subgroup (or region/branch) path. `XLSB simple` remains
+  the complete, unfiltered table.
 - Flat loads all levels once through `/api/product-drill/tree` (product drill)
   or `/api/product-drill/matrix/tree` (matrices), then virtualises the body:
   only the visible window of rows is in the DOM, so a 10k-row sheet scrolls and

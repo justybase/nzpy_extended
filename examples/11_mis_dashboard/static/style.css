@@ -951,17 +951,17 @@ table.grid tr.drillable td:first-child::after { content: "›"; margin-left: 6px
 .dgrid-table .dgrid-name small { display: inline; margin-left: 5px; color: var(--muted-2); font-size: 9px; font-weight: 400; }
 .dgrid-table .dgrid-code { color: var(--muted); font: 9.5px var(--font-mono); }
 .dgrid-table td.neg { color: var(--bad); }
-.dgrid-table th:nth-child(1), .dgrid-table td:nth-child(1) { width: 64px; min-width: 64px; }
-.dgrid-table thead th:nth-child(1) { left: 0; z-index: 5; }
-.dgrid-table thead .dgrid-col-row th:nth-child(2) { left: 64px; z-index: 5; }
-.dgrid-table tbody td:nth-child(-n+2) { position: sticky; background: var(--panel); z-index: 1; }
-.dgrid-table tbody td:nth-child(1) { left: 0; }
-.dgrid-table tbody td:nth-child(2) { left: 64px; }
+.dgrid-table:not(.is-flat) th:nth-child(1), .dgrid-table:not(.is-flat) td:nth-child(1) { width: 64px; min-width: 64px; }
+.dgrid-table:not(.is-flat) thead th:nth-child(1) { left: 0; z-index: 5; }
+.dgrid-table:not(.is-flat) thead .dgrid-col-row th:nth-child(2) { left: 64px; z-index: 5; }
+.dgrid-table:not(.is-flat) tbody td:nth-child(-n+2) { position: sticky; background: var(--panel); z-index: 1; }
+.dgrid-table:not(.is-flat) tbody td:nth-child(1) { left: 0; }
+.dgrid-table:not(.is-flat) tbody td:nth-child(2) { left: 64px; }
 .dgrid-table:not(.is-flat) th:nth-child(3), .dgrid-table:not(.is-flat) td:nth-child(3),
 .dgrid-table:not(.is-flat) th:nth-child(7), .dgrid-table:not(.is-flat) td:nth-child(7),
 .dgrid-table:not(.is-flat) th:nth-child(11), .dgrid-table:not(.is-flat) td:nth-child(11) { border-left: 1px solid var(--border-strong); }
 .dgrid-table tbody tr.drill-total td:nth-child(-n+2) { background: var(--panel-3); }
-.dgrid-table tbody tr:hover td:nth-child(-n+2) { background: var(--accent-softer); }
+.dgrid-table:not(.is-flat) tbody tr:hover td:nth-child(-n+2) { background: var(--accent-softer); }
 .dstatus { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font-size: 9.5px; }
 .dstatus::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--muted-2); }
 .dstatus-good { color: var(--good); } .dstatus-good::before { background: var(--good); }
@@ -1829,6 +1829,7 @@ table.grid.has-cell-selection:focus-visible {
   border-collapse: separate; border-spacing: 0;
   background: var(--panel); font-size: 10.5px;
   font-variant-numeric: tabular-nums;
+  contain: layout style;
 }
 .drill-report table.grid.is-flat thead th { position: sticky; }
 .drill-report table.grid.is-flat thead .flat-letter-row th {
@@ -1891,6 +1892,10 @@ table.grid.has-cell-selection:focus-visible {
 }
 .flat-col-drag { right: 2px; cursor: grab; letter-spacing: -2px; }
 .flat-col-filter { right: 15px; }
+/* Narrower labels still leave room for the funnel, menu and grip. */
+.drill-report table.grid.is-flat thead .dgrid-col-row th.flat-col-head {
+  padding-right: 43px;
+}
 .flat-col-drag:hover, .flat-col-filter:hover { opacity: 1; color: var(--accent); }
 .flat-col-filter.is-active { opacity: 1; color: var(--accent); }
 .flat-col-filter svg { width: 10px; height: 10px; fill: currentColor; }
@@ -1900,19 +1905,147 @@ table.grid.has-cell-selection:focus-visible {
   border-radius: 1px; box-shadow: var(--shadow-md);
   font-size: 10px; color: var(--text);
 }
-.flat-filter-title {
-  font-weight: 700; margin-bottom: 5px; overflow: hidden;
-  text-overflow: ellipsis; white-space: nowrap;
+.flat-filter-pop.flat-filter-list {
+  width: 280px; max-height: min(72vh, 440px);
+  display: flex; flex-direction: column; gap: 6px;
 }
-.flat-filter-pop input {
+.flat-filter-pop.flat-col-menu { width: 210px; padding: 5px; }
+.flat-col-menu .flat-filter-title {
+  padding: 3px 7px 6px; border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+.flat-col-menu .flat-menu-item {
+  display: block; width: 100%; padding: 4px 7px; border: 0;
+  background: transparent; color: var(--text); text-align: left;
+  font: 10.5px var(--font-sans); cursor: pointer;
+}
+.flat-col-menu .flat-menu-item:hover { background: var(--accent-softer); }
+.flat-col-menu .flat-menu-item:disabled {
+  color: var(--muted-2); cursor: default;
+}
+.flat-col-menu .menu-sep {
+  height: 1px; margin: 4px 0; background: var(--border);
+}
+.flat-col-menu-btn {
+  position: absolute; top: 2px; right: 29px;
+  width: 13px; height: 14px; padding: 0; border: 0;
+  background: transparent; color: var(--muted-2);
+  font: 700 11px/14px var(--font-sans); cursor: pointer; opacity: .5;
+}
+.flat-col-menu-btn:hover { opacity: 1; color: var(--accent); }
+.flat-col-resize {
+  position: absolute; top: 0; right: -2px; width: 5px; height: 100%;
+  cursor: col-resize; z-index: 2;
+}
+.flat-col-resize:hover { background: var(--accent-3); }
+.flat-filter-pop.flat-filter-custom {
+  width: 280px; display: flex; flex-direction: column; gap: 5px;
+}
+.flat-filter-pop .flat-filter-op {
+  width: 100%; height: 22px; padding: 1px 4px;
+  border: 1px solid var(--border-strong); border-radius: 1px;
+  background: var(--panel-2); color: var(--text); font-size: 10.5px;
+}
+.flat-filter-pop.flat-filter-custom input[hidden] { display: none; }
+.flat-filter-search { flex: 0 0 auto; }
+.flat-filter-tools {
+  flex: 0 0 auto; display: flex; gap: 10px; align-items: center;
+  flex-wrap: wrap;
+}
+.flat-filter-link {
+  padding: 0; border: 0; background: transparent; color: var(--accent-2);
+  font: 600 9.5px var(--font-sans); cursor: pointer; text-decoration: underline;
+}
+.flat-filter-link:hover { color: var(--accent); }
+.flat-filter-values {
+  flex: 1 1 auto; min-height: 90px; max-height: 236px; overflow: auto;
+  padding: 0 2px 3px; border: 1px solid var(--border);
+  background: var(--panel-2);
+}
+.flat-filter-value {
+  display: flex; align-items: center; gap: 6px; min-height: 18px;
+  padding: 1px 4px; font-size: 10.5px; line-height: 1.3; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-align: left;
+}
+.flat-filter-value:hover { background: var(--accent-softer); }
+.flat-filter-value.is-all {
+  position: sticky; top: 0; z-index: 1;
+  font-weight: 700; background: var(--panel-3);
+  border-bottom: 1px solid var(--border-strong);
+  margin: 0 -2px 2px; padding: 3px 6px;
+  box-shadow: 0 1px 0 var(--border);
+}
+.flat-filter-value .flat-filter-count {
+  margin-left: auto; color: var(--muted); font: 9px var(--font-mono);
+}
+/* The text/search inputs get the full-width treatment; checkboxes must stay
+   small. The old unscoped `.flat-filter-pop input` rule made each checkbox
+   fill the row (100% wide, 22px high), which is what produced the giant
+   stacked ticks in the value list. */
+.flat-filter-pop input[type="text"],
+.flat-filter-pop input[type="search"],
+.flat-filter-pop select {
   width: 100%; height: 22px; padding: 2px 5px;
   border: 1px solid var(--border-strong); border-radius: 1px;
   background: var(--panel-2); color: var(--text); font-size: 10.5px;
+}
+.flat-filter-pop input[type="checkbox"] {
+  flex: 0 0 auto; width: 12px; height: 12px; margin: 0;
+  padding: 0; accent-color: var(--accent);
+  appearance: auto; -webkit-appearance: checkbox;
+}
+.flat-filter-empty {
+  padding: 8px 6px; color: var(--muted); font-size: 10px;
+}
+.flat-filter-note {
+  flex: 0 0 auto; color: var(--muted); font: 9px var(--font-mono);
+}
+.flat-filter-actions { flex: 0 0 auto; flex-wrap: wrap; }
+.sr-only {
+  position: absolute !important; width: 1px; height: 1px;
+  padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0);
+  white-space: nowrap; border: 0;
+}
+.flat-filter-title {
+  font-weight: 700; margin-bottom: 5px; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
 }
 .flat-filter-pop input:focus { outline: none; border-color: var(--accent); }
 .flat-filter-actions { display: flex; gap: 5px; margin-top: 6px; }
 .flat-col-drag.is-locked { opacity: .2; cursor: default; }
 .flat-col-drag.is-locked:hover { opacity: .2; color: var(--muted-2); }
+
+/* Active layout chips: visible state above the sheet, one click to undo. */
+.flat-filter-bar {
+  display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
+  padding: 5px 8px; border-bottom: 1px solid var(--border);
+  background: var(--panel-2);
+}
+.flat-chip {
+  display: inline-flex; align-items: center; gap: 4px; height: 19px;
+  padding: 0 2px 0 6px; border: 1px solid var(--border-strong);
+  background: var(--panel); color: var(--text); font-size: 9.5px;
+  white-space: nowrap; max-width: 260px;
+}
+.flat-chip.is-hidden { border-style: dashed; color: var(--muted); }
+.flat-chip-label { font-weight: 700; text-transform: uppercase;
+  font-size: 8.5px; letter-spacing: .04em; color: var(--muted); }
+.flat-chip-value {
+  overflow: hidden; text-overflow: ellipsis; max-width: 150px;
+}
+.flat-chip-remove {
+  width: 15px; height: 15px; padding: 0; border: 0;
+  background: transparent; color: var(--muted-2); cursor: pointer;
+  font: 700 11px/15px var(--font-sans);
+}
+.flat-chip-remove:hover { color: var(--bad); }
+.flat-chip-clear {
+  margin-left: 2px; padding: 0; border: 0; background: transparent;
+  color: var(--accent-2); font: 600 9.5px var(--font-sans);
+  cursor: pointer; text-decoration: underline;
+}
+.flat-chip-clear:hover { color: var(--accent); }
 
 /* Flat panel: one record, fields flowing down newspaper columns. */
 .flat-panel {
@@ -1935,6 +2068,14 @@ table.grid.has-cell-selection:focus-visible {
 .flat-panel-pos {
   min-width: 66px; text-align: center; color: var(--muted);
   font: 10px var(--font-mono); font-variant-numeric: tabular-nums;
+}
+.flat-panel-goto input {
+  width: 52px; height: 22px; padding: 1px 4px;
+  border: 1px solid var(--border-strong); background: var(--panel-2);
+  color: var(--text); font: 10px var(--font-mono); text-align: right;
+}
+.flat-panel-goto input:focus {
+  outline: none; border-color: var(--accent);
 }
 .flat-panel-fields {
   margin-top: 10px;
@@ -2002,6 +2143,7 @@ table.grid.has-cell-selection:focus-visible {
 /* Saved Flat layouts: compact picker + save-as form, visible only in Flat. */
 .flat-prefs {
   display: inline-flex; align-items: center; gap: 4px; min-width: 0;
+  flex-wrap: wrap;
 }
 .flat-prefs[hidden], .flat-prefs-form[hidden], .flat-prefs-error[hidden] {
   display: none;
@@ -2031,6 +2173,23 @@ table.grid.has-cell-selection:focus-visible {
 .flat-prefs-form {
   display: inline-flex; align-items: center; gap: 4px;
 }
+.flat-prefs-share { position: relative; }
+.flat-prefs-share.is-open {
+  background: var(--accent-soft); border-color: var(--accent-3);
+  color: var(--accent-2);
+}
+.flat-prefs-menu {
+  position: fixed; z-index: 95; width: 236px; padding: 4px;
+  background: var(--panel); border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+}
+.flat-prefs-menu[hidden] { display: none; }
+.flat-prefs-menu .flat-menu-item {
+  display: block; width: 100%; padding: 5px 7px; border: 0;
+  background: transparent; color: var(--text); text-align: left;
+  font: 10.5px var(--font-sans); cursor: pointer;
+}
+.flat-prefs-menu .flat-menu-item:hover { background: var(--accent-softer); }
 .flat-prefs-name {
   width: 130px; height: 21px; padding: 1px 5px;
   border: 1px solid var(--accent); border-radius: 1px;
@@ -2048,14 +2207,6 @@ table.grid.has-cell-selection:focus-visible {
   left: 0; z-index: 9; width: 42px; min-width: 42px;
   background: var(--panel-3);
   border-right: 1px solid var(--border-strong);
-}
-.drill-report table.grid.is-flat thead .flat-letter-row th:nth-child(2),
-.drill-report table.grid.is-flat thead .dgrid-col-row th:nth-child(2) {
-  left: 42px; z-index: 8;
-}
-.drill-report table.grid.is-flat thead .flat-letter-row th:nth-child(3),
-.drill-report table.grid.is-flat thead .dgrid-col-row th:nth-child(3) {
-  left: 106px; z-index: 8;
 }
 .drill-report table.grid.is-flat tbody tr { height: 21px; }
 .drill-report table.grid.is-flat tbody td,
@@ -2081,17 +2232,7 @@ table.grid.has-cell-selection:focus-visible {
 .drill-report table.grid.is-flat tbody th.flat-rownum.is-selected {
   background: var(--accent-soft); color: var(--accent-2); font-weight: 700;
 }
-.drill-report table.grid.is-flat tbody td:nth-child(2),
-.drill-report table.grid.is-flat tbody td:nth-child(3) {
-  position: sticky; z-index: 3; background: var(--panel);
-}
-.drill-report table.grid.is-flat tbody td:nth-child(2) {
-  left: 42px; width: 64px; min-width: 64px;
-}
-.drill-report table.grid.is-flat tbody td:nth-child(3) { left: 106px; }
-.drill-report table.grid.is-flat tbody tr.drill-total td,
-.drill-report table.grid.is-flat tbody tr.drill-total td:nth-child(2),
-.drill-report table.grid.is-flat tbody tr.drill-total td:nth-child(3) {
+.drill-report table.grid.is-flat tbody tr.drill-total td {
   background: var(--panel-3);
 }
 .drill-report table.grid.is-flat tbody tr.drill-total th.flat-rownum {
@@ -2101,42 +2242,32 @@ table.grid.has-cell-selection:focus-visible {
 .drill-report table.grid.is-flat tbody tr:hover th.flat-rownum {
   background: var(--accent-softer);
 }
+/* Frozen columns are marked with `.flat-frozen` at render time. Their `left`
+   offset and z-index are inline because a saved layout can freeze any leading
+   prefix and every width is user-adjustable. Only the sticky background and
+   the split shadow live here; the row-number gutter stays independently
+   pinned at the left edge. */
+.drill-report table.grid.is-flat thead .dgrid-col-row th.flat-frozen {
+  position: sticky; background: var(--panel-2);
+}
+.drill-report table.grid.is-flat thead .flat-letter-row th.flat-frozen {
+  position: sticky; background: var(--panel-3);
+}
+.drill-report table.grid.is-flat tbody td.flat-frozen {
+  position: sticky; background: var(--panel);
+}
+.drill-report table.grid.is-flat tbody tr.drill-total td.flat-frozen {
+  background: var(--panel-3);
+}
+.drill-report table.grid.is-flat tbody tr:hover td.flat-frozen {
+  background: var(--accent-softer);
+}
 /* Keep the frozen-pane rule pinned: an inset shadow follows a sticky cell,
    unlike a border, which Chromium paints at the original table position. */
-.drill-report table.grid.is-flat tbody td:nth-child(3),
-.drill-report table.grid.is-flat thead .dgrid-col-row th:nth-child(3),
-.drill-report table.grid.is-flat thead .flat-letter-row th:nth-child(3) {
+.drill-report table.grid.is-flat .flat-frozen-edge {
   border-right: 0;
   box-shadow: inset -2px 0 0 var(--muted-2),
     5px 0 8px -4px rgba(15, 37, 48, .46);
-}
-/* "Freeze" unchecked: no horizontal pinning. The row-number gutter and the
-   sticky header stay in place, but every data column scrolls with the sheet. */
-.drill-report table.grid.is-flat.is-unfrozen thead .dgrid-col-row
-  th:not(:first-child) {
-  left: auto; z-index: 6;
-}
-.drill-report table.grid.is-flat.is-unfrozen thead .flat-letter-row
-  th:not(:first-child) {
-  left: auto; z-index: 7;
-}
-.drill-report table.grid.is-flat.is-unfrozen tbody td {
-  position: static; left: auto; z-index: auto;
-  width: auto; min-width: 0;
-  border-right: 1px solid var(--border);
-  box-shadow: none;
-}
-.drill-report table.grid.is-flat.is-unfrozen tbody td:nth-child(3),
-.drill-report table.grid.is-flat.is-unfrozen thead .dgrid-col-row th:nth-child(3),
-.drill-report table.grid.is-flat.is-unfrozen thead .flat-letter-row th:nth-child(3) {
-  border-right: 1px solid var(--border);
-  box-shadow: none;
-}
-.drill-report table.grid.is-flat.is-unfrozen tbody td:nth-child(4),
-.drill-report table.grid.is-flat.is-unfrozen tbody td:nth-child(8),
-.drill-report table.grid.is-flat.is-unfrozen tbody td:nth-child(12),
-.drill-report table.grid.is-flat.is-unfrozen tbody td:nth-child(16) {
-  border-left: 0;
 }
 .drill-report table.grid.is-flat tbody td:nth-child(4),
 .drill-report table.grid.is-flat tbody td:nth-child(8),

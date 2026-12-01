@@ -9,6 +9,309 @@
  */
 "use strict";
 
+/* ---------------------------------------------- shared Flat geometry */
+/* One source of truth for the virtualisation contract. The stylesheet uses
+ * the same 21px body row; the two sticky header rows add up to 38px. The
+ * renderers still measure both after insert (see flatMeasureHeader/Row), so a
+ * font or density change corrects the window instead of drifting by a pixel
+ * per row.
+ */
+const FLAT_ROW_HEIGHT = 21;
+const FLAT_HEADER_HEIGHT = 38;
+const FLAT_OVERSCAN = 10;
+
+function flatMeasureHeader(thead, fallback = FLAT_HEADER_HEIGHT) {
+  if (!thead) return fallback;
+  const height = thead.getBoundingClientRect().height;
+  return height > 0 ? Math.round(height) : fallback;
+}
+
+function flatMeasureRow(row, fallback = FLAT_ROW_HEIGHT) {
+  if (!row) return fallback;
+  const height = row.getBoundingClientRect().height;
+  return height > 0 ? Math.round(height) : fallback;
+}
+
+// One debounce per owner. Keeps the input responsive while a 10k-row filter
+// and re-render costs a frame or two per keystroke.
+function flatDebounce(fn, wait = 120) {
+  let timer = 0;
+  const run = () => {
+    timer = 0;
+    fn();
+  };
+  const schedule = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(run, wait);
+  };
+  schedule.cancel = () => {
+    if (timer) clearTimeout(timer);
+    timer = 0;
+  };
+  schedule.flush = () => {
+    if (!timer) return;
+    clearTimeout(timer);
+    run();
+  };
+  return schedule;
+}
+
+/* A Flat layout is transported to the export endpoint as base64url JSON. The
+ * browser and the server validate the same fields; encoding keeps the query
+ * string readable and avoids a second POST just for a download.
+ */
+function flatEncodeLayout(layout) {
+  const text = JSON.stringify(layout || {});
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
+  return btoa(binary)
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function flatDecodeLayout(text) {
+  if (!text) return null;
+  try {
+    const binary = atob(String(text).replace(/-/g, "+").replace(/_/g, "/"));
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    const payload = JSON.parse(new TextDecoder().decode(bytes));
+    return payload && typeof payload === "object" && !Array.isArray(payload)
+      ? payload : null;
+  } catch {
+    return null;
+  }
+}
+
+function flatExportLayout(state) {
+  if (!state || typeof state !== "object") return null;
+  const order = Array.isArray(state.column_order)
+    ? state.column_order.filter((key) => typeof key === "string" && key)
+    : [];
+  const filters = {};
+  Object.keys(state.filters || {}).forEach((key) => {
+    const text = String(state.filters[key] ?? "").trim();
+    if (text) filters[key] = text;
+  });
+  const sort = state.sort && typeof state.sort.key === "string" && state.sort.key
+    ? { key: state.sort.key, dir: state.sort.dir === 1 ? 1 : -1 }
+    : null;
+  const sorts = (Array.isArray(state.sorts) ? state.sorts
+    : (sort ? [sort] : [])).slice(0, 4).map((entry) => ({
+    key: String(entry.key),
+    dir: entry.dir === 1 ? 1 : -1,
+  }));
+  const widths = {};
+  Object.keys(state.column_widths || {}).forEach((key) => {
+    const value = Number(state.column_widths[key]);
+    if (Number.isFinite(value)) {
+      widths[key] = Math.max(40, Math.min(900, Math.round(value)));
+    }
+  });
+  const hidden = Array.isArray(state.hidden_columns)
+    ? state.hidden_columns.filter((key) => typeof key === "string" && key)
+    : [];
+  const freezeCount = Number.isInteger(state.freeze_count)
+    ? Math.max(0, Math.min(50, state.freeze_count))
+    : (state.freeze_columns !== false ? 2 : 0);
+  return {
+    column_order: order,
+    filters,
+    sort: sorts[0] || null,
+    sorts,
+    column_widths: widths,
+    hidden_columns: hidden,
+    search: String(state.search || "").slice(0, 200),
+    freeze_columns: state.freeze_columns !== false,
+    freeze_count: freezeCount,
+    panel: Boolean(state.panel),
+  };
+}
+
+function flatAppendLayout(params, state) {
+  if (!params) return params;
+  const layout = flatExportLayout(state);
+  if (!layout) return params;
+  params.set("flat", flatEncodeLayout(layout));
+  if (state.search) params.set("flat_q", String(state.search).slice(0, 200));
+  return params;
+}
+
+// Sort arrow for a multi-key sort: the primary key keeps the familiar ▲/▼,
+// secondary keys append their rank ("▲2") so Shift-click sorting is visible.
+function flatSortArrow(sorts, key) {
+  const list = Array.isArray(sorts) ? sorts : [];
+  const index = list.findIndex((entry) => entry && entry.key === key);
+  if (index < 0) return "";
+  const arrow = list[index].dir === 1 ? " ▲" : " ▼";
+  return index === 0 ? arrow : `${arrow}${index + 1}`;
+}
+
+// Stable multi-key sort shared by the hierarchy and product Flat sheets.
+function flatSortRows(rows, sorts, valueOf) {
+  const keys = (Array.isArray(sorts) ? sorts : [])
+    .filter((entry) => entry && entry.key).slice(0, 4);
+  if (!keys.length) return rows;
+  const sorted = [...rows];
+  for (let index = keys.length - 1; index >= 0; index -= 1) {
+    const { key, dir } = keys[index];
+    const direction = dir === 1 ? 1 : -1;
+    sorted.sort((a, b) => {
+      const left = valueOf(a, key);
+      const right = valueOf(b, key);
+      if (left === null || left === undefined) {
+        return right === null || right === undefined ? 0 : 1;
+      }
+      if (right === null || right === undefined) return -1;
+      if (typeof left === "number" && typeof right === "number") {
+        return (left - right) * direction;
+      }
+      return String(left).localeCompare(String(right)) * direction;
+    });
+  }
+  return sorted;
+}
+
+/* Frozen columns are positioned at runtime: the stylesheet cannot know the
+ * width of each column, and a saved layout may freeze any prefix. Offsets
+ * start after the 42px row-number gutter and accumulate visible widths. The
+ * classes only carry the sticky background/shadow contract; `left` and
+ * `z-index` are inline because they depend on the current widths.
+ */
+function flatFreezeOffsets(columns, count, widthOf, gutter = 42) {
+  const list = Array.isArray(columns) ? columns : [];
+  const limit = Math.max(0, Math.min(Number(count) || 0, list.length));
+  const offsets = [];
+  let left = gutter;
+  for (let index = 0; index < limit; index += 1) {
+    offsets.push(left);
+    left += Math.max(1, Number(widthOf(list[index], index)) || 0);
+  }
+  return offsets;
+}
+
+function flatDecorateFrozen(element, index, offsets, zIndex) {
+  if (!element || index < 0 || index >= offsets.length) return false;
+  element.classList.add("flat-frozen");
+  if (index === offsets.length - 1) element.classList.add("flat-frozen-edge");
+  element.style.left = `${Math.round(offsets[index])}px`;
+  element.style.zIndex = String(zIndex);
+  return true;
+}
+
+/* Date Filter presets, expressed as the same inclusive ISO range a user could
+ * type ("2026-03-01..2026-03-31"). Local time matches the month labels.
+ */
+function flatIsoDate(date) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function flatDatePresetRange(kind, now = new Date()) {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (kind === "today") {
+    const value = flatIsoDate(today);
+    return `${value}..${value}`;
+  }
+  if (kind === "this_month") {
+    const first = new Date(today.getFullYear(), today.getMonth(), 1);
+    const last = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+    return `${flatIsoDate(first)}..${flatIsoDate(last)}`;
+  }
+  if (kind === "this_quarter") {
+    const quarter = Math.floor(today.getMonth() / 3) * 3;
+    const first = new Date(today.getFullYear(), quarter, 1);
+    const last = new Date(today.getFullYear(), quarter + 3, 0);
+    return `${flatIsoDate(first)}..${flatIsoDate(last)}`;
+  }
+  if (kind === "last12") {
+    const first = new Date(today.getFullYear(), today.getMonth() - 11, 1);
+    return `${flatIsoDate(first)}..${flatIsoDate(today)}`;
+  }
+  return "";
+}
+
+// Rebuild the Export split button after a layout change so the next download
+// carries the new order/filters/sort. The owner supplies the item builder.
+function flatRefreshExport(host, buildItems) {
+  if (!host) return;
+  const rebuild = () => {
+    const items = buildItems();
+    if (Array.isArray(items)) renderExportControl(host, items);
+  };
+  host.__flatRebuild = rebuild;
+  rebuild();
+}
+
+// Screen readers hear the result of a keyboard column move/filter change.
+let flatAnnouncer = null;
+function flatAnnounce(message) {
+  if (!message) return;
+  if (!flatAnnouncer) {
+    flatAnnouncer = document.createElement("div");
+    flatAnnouncer.className = "sr-only";
+    flatAnnouncer.setAttribute("role", "status");
+    flatAnnouncer.setAttribute("aria-live", "polite");
+    document.body.appendChild(flatAnnouncer);
+  }
+  flatAnnouncer.textContent = "";
+  requestAnimationFrame(() => { flatAnnouncer.textContent = message; });
+}
+
+// Human-readable description of a stored filter value, shared by the header
+// tooltip and the Flat panel so a JSON value list never leaks into the UI.
+function flatFilterText(raw, column = null) {
+  const statusLabel = (value) => {
+    const text = String(value);
+    if (!column || column.fmt !== "status") return text;
+    return flatStatusLabel(text);
+  };
+  if (typeof raw === "string" && raw.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(raw);
+      const values = (parsed.values || []).map(statusLabel);
+      const blanks = Boolean(parsed.blanks);
+      if (blanks && !values.length) return "(Blanks)";
+      if (values.length === 1) return blanks ? `${values[0]}, (Blanks)` : values[0];
+      if (values.length === 2) {
+        return blanks ? `${values.join(", ")}, (Blanks)` : values.join(", ");
+      }
+      const count = values.length + (blanks ? 1 : 0);
+      return `${count} values selected`;
+    } catch { /* fall through */ }
+  }
+  return statusLabel(raw);
+}
+
+// The status filter can store the API key ("critical") while the grid paints
+// its label ("Below plan"); every surface shows the label.
+const FLAT_STATUS_LABELS = Object.freeze({
+  good: "On plan", warning: "Watch", critical: "Below plan", neutral: "—",
+});
+
+function flatStatusLabel(value) {
+  const text = String(value);
+  return FLAT_STATUS_LABELS[text] ?? text;
+}
+
+function flatCopyText(text) {
+  if (navigator.clipboard?.writeText) {
+    return navigator.clipboard.writeText(text).catch(() => flatCopyLegacy(text));
+  }
+  return Promise.resolve(flatCopyLegacy(text));
+}
+
+function flatCopyLegacy(text) {
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.appendChild(area);
+  area.select();
+  try { document.execCommand("copy"); } catch { /* clipboard denied */ }
+  area.remove();
+}
+
 class GridSelectionController {
   constructor(options) {
     this.state = options.state
@@ -214,6 +517,7 @@ class GridSelectionController {
         && col >= bounds.c1 && col <= bounds.c2;
       if (!inside) this.selectCell(row, col);
       event.preventDefault();
+      this.options.onCellContext?.(row, col);
       this.options.beforeMenu?.();
       this.options.openMenu?.(event.clientX, event.clientY);
     });
@@ -505,13 +809,10 @@ class FlatColumnTools {
     for (const column of columns) {
       if (byKey.has(column.key)) result.push(column);
     }
-    // Code and Name are frozen by the Flat stylesheet (nth-child offsets);
-    // keep them in the locked prefix no matter what an older layout contains.
-    const frozen = columns.filter((column) => this.locked(column));
-    if (!frozen.length) return result;
-    const frozenKeys = new Set(frozen.map((column) => column.key));
-    return [...frozen, ...result.filter(
-      (column) => !frozenKeys.has(column.key))];
+    // Freezing pins the first N display columns. It does not reorder them:
+    // "Freeze up to this column" freezes exactly the prefix the user sees, so
+    // the display order and the saved order stay identical.
+    return result;
   }
 
   reorder(fromKey, toKey) {
@@ -538,15 +839,115 @@ class FlatColumnTools {
   }
 
   typeLabel(column) {
-    if (["eur", "num", "int", "tys"].includes(column.fmt)) return "#";
+    if (["eur", "num", "int", "tys", "dec"].includes(column.fmt)) return "#";
     if (["pct", "progress"].includes(column.fmt)) return "%";
     if (column.fmt === "status") return "S";
     if (["date", "datetime"].includes(column.fmt)) return "DT";
     return "TXT";
   }
 
+  moveBy(key, offset) {
+    const columns = this.options.getColumns?.() || [];
+    const keys = this.ordered(columns).map((column) => column.key);
+    const lockedKeys = new Set(
+      columns.filter((column) => this.locked(column))
+        .map((column) => column.key));
+    if (lockedKeys.has(key) || !offset) return;
+    const from = keys.indexOf(key);
+    if (from < 0) return;
+    const frozenCount = keys.filter((item) => lockedKeys.has(item)).length;
+    const to = Math.max(frozenCount,
+      Math.min(keys.length - 1, from + offset));
+    if (to === from) return;
+    const next = keys.filter((item) => item !== key);
+    next.splice(to, 0, key);
+    this.options.setOrder?.(next);
+    this.closePopover();
+    this.options.onChange?.();
+    this.options.reRender?.();
+    const label = columns.find((item) => item.key === key)?.label || key;
+    flatAnnounce(`${label} moved to position ${to + 1} of ${next.length}`);
+  }
+
+  // Excel-style column menu: sort A→Z / Z→A, filter, hide, freeze up to this
+  // column, autofit width. Opened from the ⋮ menu or a right-click on the
+  // header, so every column action lives in one place.
+  openColumnMenu(anchor, column) {
+    this.closePopover();
+    const popover = document.createElement("div");
+    popover.className = "flat-filter-pop flat-col-menu";
+    popover.setAttribute("role", "menu");
+    popover.setAttribute("aria-label", `Column ${column.label}`);
+    const title = document.createElement("div");
+    title.className = "flat-filter-title";
+    title.textContent = column.label;
+    popover.appendChild(title);
+
+    const add = (label, action, options = {}) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "flat-menu-item";
+      button.setAttribute("role", "menuitem");
+      button.textContent = label;
+      if (options.disabled) {
+        button.disabled = true;
+        button.title = options.title || "";
+      } else {
+        button.addEventListener("click", () => {
+          this.closePopover();
+          action();
+        });
+      }
+      popover.appendChild(button);
+      return button;
+    };
+    const separator = () => {
+      const rule = document.createElement("div");
+      rule.className = "menu-sep";
+      rule.setAttribute("role", "separator");
+      popover.appendChild(rule);
+    };
+
+    add("Sort ascending", () => this.options.onSort?.(column, 1));
+    add("Sort descending", () => this.options.onSort?.(column, -1));
+    add("Add to current sort", () => this.options.onSort?.(column, 0));
+    separator();
+    add("Filter…", () => this.openValueList(anchor, column,
+      this.options.getRows?.() || []));
+    add("Hide column", () => this.options.onHide?.(column),
+      { disabled: this.options.isHideLocked?.(column) });
+    const hidden = this.options.getHidden?.() || [];
+    if (hidden.length) {
+      add(`Show ${hidden.length} hidden column${hidden.length === 1 ? "" : "s"}`,
+        () => this.options.onShowHidden?.());
+    }
+    add("Freeze up to this column",
+      () => this.options.onFreezeCount?.(column), {
+        disabled: this.options.isFreezeLocked?.(column),
+        title: this.options.freezeLockTitle?.(column) || "",
+      });
+    separator();
+    add("Autofit width", () => this.options.onAutofit?.(column));
+    add("Reset width", () => this.options.onResetWidth?.(column));
+
+    document.body.appendChild(popover);
+    const rect = anchor.getBoundingClientRect();
+    const width = 210;
+    popover.style.left = `${Math.min(
+      Math.max(8, rect.left), Math.max(8, window.innerWidth - width - 8))}px`;
+    popover.style.top = `${Math.min(
+      Math.max(8, rect.bottom + 4),
+      Math.max(8, window.innerHeight - popover.offsetHeight - 8))}px`;
+    popover.querySelector("button:not([disabled])")?.focus();
+    this.popover = popover;
+    document.addEventListener("pointerdown", this.onOutside);
+  }
+
   decorateHeader(th, column) {
     th.classList.add("flat-col-head");
+    const sort = this.options.getSort?.();
+    th.setAttribute("aria-sort", sort?.key === column.key
+      ? (sort.dir === 1 ? "ascending" : "descending") : "none");
     const badge = document.createElement("span");
     badge.className = "flat-col-type";
     badge.textContent = this.typeLabel(column);
@@ -586,6 +987,24 @@ class FlatColumnTools {
       document.querySelectorAll(".flat-col-head.is-drop-target").forEach(
         (cell) => cell.classList.remove("is-drop-target"));
     });
+    // Keyboard parity for drag: focus the grip and move the column with
+    // Alt+Arrow. Shift makes a five-column jump, matching the usual table
+    // convention without stealing plain arrow navigation from the grid.
+    handle.addEventListener("keydown", (event) => {
+      if (!event.altKey) return;
+      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(
+        event.key)) return;
+      if (frozen) {
+        event.preventDefault();
+        flatAnnounce(`${column.label} is frozen and cannot move`);
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      const step = event.shiftKey ? 5 : 1;
+      this.moveBy(String(column.key),
+        event.key === "ArrowLeft" || event.key === "ArrowUp" ? -step : step);
+    });
     th.addEventListener("dragover", (event) => {
       if (!event.dataTransfer?.types?.includes("flat-column")) return;
       event.preventDefault();
@@ -611,14 +1030,168 @@ class FlatColumnTools {
     const filters = this.options.getFilters?.() || {};
     if (filters[column.key]) filter.classList.add("is-active");
     filter.title = filters[column.key]
-      ? `Filtered: ${filters[column.key]} — click to edit`
+      ? this.filterSummary(column, filters[column.key])
       : `Filter “${column.label}”`;
     filter.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      this.openPopover(filter, column);
+      // Excel opens the value list straight from the funnel; the free-text
+      // comparison box is one click away as "Custom filter…".
+      this.openValueList(filter, column, this.options.getRows?.() || []);
     });
     th.appendChild(filter);
+
+    const menu = document.createElement("button");
+    menu.type = "button";
+    menu.className = "flat-col-menu-btn";
+    menu.draggable = false;
+    menu.textContent = "⋮";
+    menu.title = `Column actions for “${column.label}”`;
+    menu.setAttribute("aria-label", menu.title);
+    menu.setAttribute("aria-haspopup", "menu");
+    menu.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.openColumnMenu(menu, column);
+    });
+    th.appendChild(menu);
+    th.addEventListener("contextmenu", (event) => {
+      if (event.target.closest(".flat-col-drag, .flat-col-filter")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.openColumnMenu(th, column);
+    });
+
+    const width = this.options.getWidth?.(column.key);
+    if (width) th.style.width = `${width}px`;
+    const grip = document.createElement("span");
+    grip.className = "flat-col-resize";
+    grip.title = "Drag to resize · double-click to autofit";
+    grip.setAttribute("aria-hidden", "true");
+    let startX = 0;
+    let startWidth = 0;
+    grip.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      startX = event.clientX;
+      startWidth = th.getBoundingClientRect().width;
+      grip.setPointerCapture(event.pointerId);
+      // Live preview: stretch the <col> and header while dragging. A full
+      // re-render on every pointermove would rebuild the windowed body for
+      // each pixel; the owner persists the final width on pointerup.
+      const preview = (width) => {
+        const table = th.closest("table");
+        const colgroup = table?.querySelector("colgroup");
+        const headerRow = th.parentElement;
+        const index = headerRow ? [...headerRow.cells].indexOf(th) : -1;
+        const col = colgroup && index >= 0 ? colgroup.children[index + 1] : null;
+        if (col) col.style.width = `${width}px`;
+        th.style.width = `${width}px`;
+        th.style.minWidth = `${width}px`;
+      };
+      const move = (moveEvent) => {
+        const next = Math.max(40, Math.min(900,
+          Math.round(startWidth + moveEvent.clientX - startX)));
+        preview(next);
+        this.options.onResize?.(column, next);
+      };
+      const up = () => {
+        grip.releasePointerCapture(event.pointerId);
+        grip.removeEventListener("pointermove", move);
+        grip.removeEventListener("pointerup", up);
+        this.options.onChange?.();
+        this.options.reRender?.();
+      };
+      grip.addEventListener("pointermove", move);
+      grip.addEventListener("pointerup", up);
+      th.classList.add("is-resizing");
+      const clear = () => th.classList.remove("is-resizing");
+      grip.addEventListener("pointerup", clear, { once: true });
+    });
+    grip.addEventListener("dblclick", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.options.onAutofit?.(column);
+    });
+    th.appendChild(grip);
+  }
+
+  // Width used by renderers: saved per-column width, otherwise the default.
+  widthFor(column, fallback) {
+    const saved = this.options.getWidth?.(column.key);
+    return Number.isFinite(saved) ? saved : fallback;
+  }
+
+  // Hidden columns are kept in the layout but skipped by the renderer.
+  isHidden(column) {
+    return Boolean(this.options.getHidden?.()?.includes(column.key));
+  }
+
+  // Multi-key sort helpers shared by the two Flat owners.
+  applySort(column, direction) {
+    const current = this.options.getSorts?.() || [];
+    const key = String(column.key);
+    const existing = current.find((entry) => entry.key === key);
+    let next;
+    if (direction === 0) {
+      // "Add to current sort": new secondary keys start ascending, a second
+      // click on an already-added key removes it.
+      next = existing
+        ? current.filter((entry) => entry.key !== key)
+        : [...current, { key, dir: 1 }];
+    } else {
+      const dir = direction === 1 || direction === -1
+        ? direction
+        : (existing && this.options.getSort?.()?.key === key
+          ? -existing.dir : -1);
+      next = [{ key, dir }, ...current.filter((item) => item.key !== key)];
+    }
+    this.options.setSorts?.(next.slice(0, 4));
+    this.options.onChange?.();
+    this.options.reRender?.();
+    const added = next.find((entry) => entry.key === key);
+    const dirLabel = !added ? "removed from sort"
+      : direction === 0 ? "added to sort"
+        : added.dir === 1 ? "ascending" : "descending";
+    flatAnnounce(`${column.label}: ${dirLabel}`);
+  }
+
+  // Autofit measures the rendered cells, capped to a sensible column width.
+  autofit(column) {
+    const header = this.options.getHeaderElement?.(column.key);
+    if (!header) return;
+    const table = header.closest("table");
+    if (!table) return;
+    const index = [...header.parentElement.cells].indexOf(header);
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    let widest = 40;
+    if (context) {
+      const style = getComputedStyle(header);
+      context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const measure = (text) => Math.ceil(
+        context.measureText(String(text || "")).width) + 26;
+      widest = Math.max(widest, measure(header.textContent));
+      const rows = table.tBodies[0]?.rows || [];
+      for (let row = 0; row < Math.min(rows.length, 200); row += 1) {
+        const cell = rows[row].cells[index];
+        if (!cell) continue;
+        widest = Math.max(widest, measure(cell.textContent));
+      }
+    }
+    widest = Math.max(40, Math.min(900, widest));
+    this.options.onResize?.(column, widest);
+    this.options.onChange?.();
+    this.options.reRender?.();
+    flatAnnounce(`${column.label} autofit to ${widest}px`);
+  }
+
+  filterSummary(column, raw) {
+    if (typeof raw === "string" && raw.startsWith("{")) {
+      return `${flatFilterText(raw, column)} — click to edit`;
+    }
+    return `Filtered: ${raw} — click to edit`;
   }
 
   closePopover() {
@@ -629,21 +1202,124 @@ class FlatColumnTools {
     }
   }
 
-  openPopover(anchor, column) {
+  // Parse "Loan*", ">100", "10..20" or "=exact" back into the operator menu
+  // so reopening Custom filter shows the same intent in structured fields.
+  parseComparison(text, column = null) {
+    const value = String(text ?? "").trim();
+    if (!value) return { op: "contains", value: "", value2: "" };
+    if (value.includes("..")) {
+      const [low, high] = value.split("..", 2);
+      return { op: "between", value: low.trim(), value2: high.trim() };
+    }
+    const prefixes = [
+      [">=", "gte"], ["<=", "lte"], ["!=", "not"], [">", "gt"],
+      ["<", "lt"], ["=", "equals"],
+    ];
+    for (const [prefix, op] of prefixes) {
+      if (value.startsWith(prefix)) {
+        return { op, value: value.slice(prefix.length).trim(), value2: "" };
+      }
+    }
+    if (value.length > 1 && value.startsWith("*") && !value.endsWith("*")) {
+      return { op: "ends", value: value.slice(1), value2: "" };
+    }
+    if (value.length > 1 && value.endsWith("*") && !value.startsWith("*")) {
+      return { op: "begins", value: value.slice(0, -1), value2: "" };
+    }
+    if (column && ["date", "datetime"].includes(column.fmt)) {
+      if (value.startsWith("before:")) {
+        return { op: "lt", value: value.slice(7).trim(), value2: "" };
+      }
+      if (value.startsWith("after:")) {
+        return { op: "gt", value: value.slice(6).trim(), value2: "" };
+      }
+    }
+    return { op: "contains", value: value.replace(/^\*+|\*+$/g, ""), value2: "" };
+  }
+
+  composeComparison(op, value, value2 = "") {
+    const text = String(value ?? "").trim();
+    const other = String(value2 ?? "").trim();
+    if (op === "between") return text && other ? `${text}..${other}` : "";
+    if (!text) return "";
+    if (op === "equals") return `=${text}`;
+    if (op === "not") return `!=${text}`;
+    if (op === "begins") return `${text}*`;
+    if (op === "ends") return `*${text}`;
+    if (op === "gt") return `>${text}`;
+    if (op === "gte") return `>=${text}`;
+    if (op === "lt") return `<${text}`;
+    if (op === "lte") return `<=${text}`;
+    return text;
+  }
+
+  // Structured Custom filter: an operator menu replaces remembering the
+  // ">=2025-10-01" syntax. Contains stays the default, matching Excel.
+  openPopover(anchor, column, preset = "") {
     this.closePopover();
     const popover = document.createElement("div");
-    popover.className = "flat-filter-pop";
+    popover.className = "flat-filter-pop flat-filter-custom";
+    popover.setAttribute("role", "dialog");
+    popover.setAttribute("aria-label", `Filter ${column.label}`);
     const label = document.createElement("div");
     label.className = "flat-filter-title";
-    label.textContent = `Filter · ${column.label}`;
+    label.textContent = `Custom filter · ${column.label}`;
+    const current = this.options.getFilters?.()?.[column.key] || "";
+    const initial = preset && typeof preset === "object"
+      ? this.composeComparison(preset.op, preset.value, preset.value2)
+      : (preset || (this.filterValues(column) ? "" : current));
+    const parsed = this.parseComparison(initial, column);
+
+    const operator = document.createElement("select");
+    operator.className = "flat-filter-op";
+    operator.setAttribute("aria-label", `Comparison for ${column.label}`);
+    const operators = [
+      ["contains", "contains"],
+      ["equals", "equals"],
+      ["not", "does not equal"],
+      ["begins", "begins with"],
+      ["ends", "ends with"],
+      ["gt", "is greater than"],
+      ["gte", "is greater than or equal to"],
+      ["lt", "is less than"],
+      ["lte", "is less than or equal to"],
+      ["between", "is between"],
+    ];
+    operators.forEach(([value, text]) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = text;
+      operator.appendChild(option);
+    });
+    operator.value = parsed.op;
+
     const input = document.createElement("input");
     input.type = "text";
-    input.placeholder = this.options.filterPlaceholder?.(column)
-      || "Text or >100, <=5, =exact";
-    const filters = this.options.getFilters?.() || {};
-    input.value = filters[column.key] || "";
+    input.value = parsed.value;
+    input.placeholder = ["date", "datetime"].includes(column.fmt)
+      ? "2025-10-01" : "Value";
+    input.setAttribute("aria-label", `Filter value for ${column.label}`);
+    const second = document.createElement("input");
+    second.type = "text";
+    second.value = parsed.value2;
+    second.placeholder = "and";
+    second.setAttribute("aria-label", `Second value for ${column.label}`);
+    second.hidden = parsed.op !== "between";
+    const syncOperators = () => {
+      second.hidden = operator.value !== "between";
+      input.placeholder = operator.value === "between"
+        ? "From" : (["date", "datetime"].includes(column.fmt)
+          ? "2025-10-01" : "Value");
+    };
+    operator.addEventListener("change", syncOperators);
+
     const actions = document.createElement("div");
     actions.className = "flat-filter-actions";
+    const choose = document.createElement("button");
+    choose.type = "button";
+    choose.className = "btn small";
+    choose.textContent = "Choose values…";
+    choose.title = "Pick values from a checkbox list, like an Excel AutoFilter";
     const apply = document.createElement("button");
     apply.type = "button";
     apply.className = "btn small primary";
@@ -652,58 +1328,207 @@ class FlatColumnTools {
     clear.type = "button";
     clear.className = "btn small";
     clear.textContent = "Clear";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "btn small";
+    cancel.textContent = "Cancel";
     const submit = () => {
-      const current = this.options.getFilters?.() || {};
-      const before = current[column.key] || "";
-      const next = { ...current };
-      const value = input.value.trim();
+      const filters = this.options.getFilters?.() || {};
+      const before = filters[column.key] || "";
+      const next = { ...filters };
+      const value = this.composeComparison(
+        operator.value, input.value, second.value);
       if (value) next[column.key] = value;
       else delete next[column.key];
       this.options.setFilters?.(next);
       this.closePopover();
-      if (before !== value) this.options.onChange?.();
+      if (before !== (next[column.key] || "")) this.options.onChange?.();
       this.options.reRender?.();
     };
+    choose.addEventListener("click", () => {
+      this.openValueList(anchor, column, this.options.getRows?.() || []);
+    });
     apply.addEventListener("click", submit);
-    input.addEventListener("keydown", (event) => {
+    [input, second].forEach((field) => field.addEventListener("keydown", (event) => {
       if (event.key === "Enter") submit();
       if (event.key === "Escape") this.closePopover();
-    });
+    }));
     clear.addEventListener("click", () => {
-      const current = this.options.getFilters?.() || {};
-      const hadFilter = Boolean(current[column.key]);
-      const next = { ...current };
+      const filters = this.options.getFilters?.() || {};
+      const hadFilter = Boolean(filters[column.key]);
+      const next = { ...filters };
       delete next[column.key];
       this.options.setFilters?.(next);
       this.closePopover();
       if (hadFilter) this.options.onChange?.();
       this.options.reRender?.();
     });
-    actions.append(apply, clear);
-    popover.append(label, input, actions);
+    cancel.addEventListener("click", () => this.closePopover());
+    actions.append(choose, apply, clear, cancel);
+    popover.append(label, operator, input, second, actions);
     document.body.appendChild(popover);
     const rect = anchor.getBoundingClientRect();
-    const width = 220;
+    const width = 250;
     const left = Math.min(
       Math.max(8, rect.left), Math.max(8, window.innerWidth - width - 8));
     const below = rect.bottom + 4;
     popover.style.left = `${left}px`;
-    popover.style.top = `${below + 120 > window.innerHeight
-      ? Math.max(8, rect.top - 124) : below}px`;
+    popover.style.top = `${below + 150 > window.innerHeight
+      ? Math.max(8, rect.top - 156) : below}px`;
     input.focus();
+    input.select();
     this.popover = popover;
     document.addEventListener("pointerdown", this.onOutside);
   }
 
+  // Set a plain-text comparison directly (date presets, filter by cell).
+  applyTextFilter(column, text) {
+    const filters = this.options.getFilters?.() || {};
+    const before = filters[column.key] || "";
+    const next = { ...filters };
+    const value = String(text ?? "").trim();
+    if (value) next[column.key] = value;
+    else delete next[column.key];
+    this.options.setFilters?.(next);
+    this.closePopover();
+    if (before !== (next[column.key] || "")) this.options.onChange?.();
+    this.options.reRender?.();
+    flatAnnounce(value
+      ? `${column.label} filtered`
+      : `Filter cleared for ${column.label}`);
+  }
+
+  // Right-click → "Filter by this value": keep exactly the clicked display
+  // value. "Exclude" writes a not-equals comparison, or the complement of the
+  // blanks when the clicked cell is empty.
+  filterByCell(column, display, exclude = false) {
+    const text = String(display ?? "");
+    if (!exclude) {
+      this.applyTextFilter(column, JSON.stringify({
+        values: text.trim() ? [text] : [], blanks: !text.trim(),
+      }));
+      return;
+    }
+    if (text.trim()) {
+      this.applyTextFilter(column, `!=${text}`);
+      return;
+    }
+    const distinct = this.distinctValues(
+      this.options.getRows?.() || [], column);
+    this.applyTextFilter(column, JSON.stringify({
+      values: distinct.values.filter((value) => value.trim()),
+      blanks: false,
+    }));
+  }
+
+  // Parse a filter once per column, not once per row: a 10k-row sheet with a
+  // value list must not JSON.parse the same payload 10,000 times.
+  prepareFilter(column, text) {
+    let query = String(text ?? "").trim();
+    if (!query) return null;
+    // Status cells display the label but a saved layout may still store the
+    // API key ("critical"), so both the list and the text box are normalised
+    // to what the grid actually renders.
+    if (column?.fmt === "status") {
+      query = query.replace(/\b(good|warning|critical|neutral)\b/gi,
+        (key) => flatStatusLabel(key));
+    }
+    if (query.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(query);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          return {
+            query,
+            values: new Set((parsed.values || []).map((value) => {
+              const label = String(value);
+              return (column?.fmt === "status"
+                ? flatStatusLabel(label) : label).toLowerCase();
+            })),
+            blanks: Boolean(parsed.blanks),
+          };
+        }
+      } catch { /* treat as plain text */ }
+    }
+    return { query, values: null, blanks: false };
+  }
+
+  // Some columns render a derived value (the Progress gauge reuses
+  // `attainment`), so filters, value lists and sorting must read the same
+  // source as the cell. `valueFor` lets the report supply that mapping.
+  value(row, column) {
+    const resolved = this.options.valueFor?.(row, column);
+    if (resolved !== undefined) return resolved;
+    return row.cells?.[column.key] ?? row[column.key];
+  }
+
   matches(row, column, text) {
-    const raw = row.cells?.[column.key] ?? row[column.key];
+    return this.matchesPrepared(row, column, this.prepareFilter(column, text));
+  }
+
+  matchesPrepared(row, column, prepared) {
+    if (!prepared) return true;
+    const raw = this.value(row, column);
     const display = String(this.options.format?.(raw, column.fmt) ?? raw ?? "");
-    const query = text.trim();
+    const query = prepared.query;
+    // A blank is an empty rendered cell. A null cell renders as an em dash and
+    // is therefore a normal value in the list, exactly like the server twin.
+    const blank = !display.trim();
+    if (prepared.values) {
+      return (prepared.blanks && blank)
+        || prepared.values.has(display.toLowerCase());
+    }
+    // Old layouts and the simple text box may still use a newline list.
+    if (query.includes("\n")) {
+      const values = query.split("\n").map((value) => value.trim());
+      const blanks = values.includes("(Blanks)");
+      const lower = display.toLowerCase();
+      return (blanks && blank)
+        || values.filter((value) => value && value !== "(Blanks)")
+          .some((value) => value.toLowerCase() === lower);
+    }
+    // Date/datetime columns understand ISO comparisons and ranges even though
+    // the rendered cell is a formatted string. A bare date still falls back
+    // to substring matching below.
+    if (["date", "datetime"].includes(column.fmt)) {
+      const dateComparison = /^(>=|<=|!=|>|<|=)\s*(\d{4}-\d{2}(?:-\d{2})?)$/
+        .exec(query);
+      if (dateComparison) {
+        const left = this.sortKey(raw, column);
+        const right = this.sortKey(dateComparison[2], column);
+        if (left !== null && right !== null) {
+          if (dateComparison[1] === ">") return left > right;
+          if (dateComparison[1] === ">=") return left >= right;
+          if (dateComparison[1] === "<") return left < right;
+          if (dateComparison[1] === "<=") return left <= right;
+          if (dateComparison[1] === "!=") return left !== right;
+          return left === right;
+        }
+      }
+      const range = /^(\d{4}-\d{2}(?:-\d{2})?)\.\.(\d{4}-\d{2}(?:-\d{2})?)$/
+        .exec(query);
+      if (range) {
+        const value = this.sortKey(raw, column);
+        const low = this.sortKey(range[1], column);
+        const high = this.sortKey(range[2], column);
+        if (value !== null && low !== null && high !== null) {
+          return value >= low && value <= high;
+        }
+      }
+    }
+    // Numeric ranges ("10..20") are the Excel "Between" filter, and the single
+    // comparison operators cover the rest of the Number Filters submenu.
+    const numericRange = /^(-?[\d.,\s]+)\.\.(-?[\d.,\s]+)$/.exec(query);
+    if (numericRange && typeof raw === "number") {
+      const low = this.filterNumber(numericRange[1]);
+      const high = this.filterNumber(numericRange[2]);
+      if (low !== null && high !== null) {
+        return raw >= Math.min(low, high) && raw <= Math.max(low, high);
+      }
+    }
     const comparison = /^(>=|<=|!=|>|<|=)\s*(-?[\d.,\s]+)$/.exec(query);
     if (comparison && typeof raw === "number") {
-      const target = Number(
-        comparison[2].replace(/[\s,]/g, "").replace(",", "."));
-      if (!Number.isFinite(target)) return true;
+      const target = this.filterNumber(comparison[2]);
+      if (target === null) return true;
       if (comparison[1] === ">") return raw > target;
       if (comparison[1] === ">=") return raw >= target;
       if (comparison[1] === "<") return raw < target;
@@ -716,20 +1541,565 @@ class FlatColumnTools {
     if (exact) return lower === exact[1].trim().toLowerCase();
     const notEqual = /^!=(.+)$/.exec(query);
     if (notEqual) return lower !== notEqual[1].trim().toLowerCase();
+    // Excel "Begins with" / "Ends with" are stored as "text*" and "*text".
+    if (query.length > 1 && /[^*]\*$/.test(query)) {
+      return lower.startsWith(query.slice(0, -1).toLowerCase());
+    }
+    if (query.length > 1 && /^\*[^*]/.test(query)) {
+      return lower.endsWith(query.slice(1).toLowerCase());
+    }
     return lower.includes(query.toLowerCase());
   }
 
-  filterRows(rows, filters = null) {
+  // Polish/English number formats: "1 234,5" and "1,234.5" both parse.
+  filterNumber(text) {
+    const cleaned = String(text).replace(/[\s\u00a0]/g, "").replace(/,/g, ".");
+    if (!cleaned) return null;
+    const value = Number(cleaned);
+    return Number.isFinite(value) ? value : null;
+  }
+
+  // Normalised sortable value used by both the table sort and date filters.
+  // ISO dates compare lexicographically because the format is ordered.
+  sortKey(value, column) {
+    if (value === null || value === undefined || value === "") return null;
+    if (typeof value === "number") return value;
+    if (["date", "datetime"].includes(column?.fmt)) {
+      const text = String(value).trim();
+      return /^\d{4}-\d{2}(?:-\d{2})?(?:[T ].*)?$/.test(text)
+        ? text.slice(0, 19) : null;
+    }
+    return String(value).toLowerCase();
+  }
+
+  // Distinct display values for the Excel-style value list. The blank value is
+  // kept as "" so the popover can offer "(Blanks)" separately.
+  distinctValues(rows, column, limit = 500) {
+    const values = new Map();
+    const counts = new Map();
+    rows.forEach((row) => {
+      const raw = this.value(row, column);
+      const display = String(
+        this.options.format?.(raw, column.fmt) ?? raw ?? "");
+      if (!values.has(display)) values.set(display, raw);
+      counts.set(display, (counts.get(display) || 0) + 1);
+    });
+    const sorted = [...values.keys()].sort((a, b) => {
+      const left = this.sortKey(values.get(a), column);
+      const right = this.sortKey(values.get(b), column);
+      if (typeof left === "number" && typeof right === "number") {
+        return left - right;
+      }
+      if (left === null) return 1;
+      if (right === null) return -1;
+      return String(left).localeCompare(String(right));
+    });
+    return {
+      values: sorted.slice(0, limit),
+      counts,
+      total: sorted.length,
+      truncated: sorted.length > limit,
+    };
+  }
+
+  filterValues(column) {
+    const raw = this.options.getFilters?.()?.[column.key] || "";
+    if (!raw.startsWith("{")) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return null;
+      }
+      return {
+        // Old layouts stored the status key; the list now offers the label.
+        values: Array.isArray(parsed.values) ? parsed.values.map((value) => {
+          const text = String(value);
+          return column?.fmt === "status" ? flatStatusLabel(text) : text;
+        }) : [],
+        blanks: Boolean(parsed.blanks),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  setFilterValues(column, values, blanks, total = null) {
+    const current = this.options.getFilters?.() || {};
+    const before = current[column.key] || "";
+    const next = { ...current };
+    const unique = [...new Set((values || []).map(String))];
+    const chosen = unique.length + (blanks ? 1 : 0);
+    if (total !== null && chosen >= total) {
+      // Everything ticked is the same state as no filter: keep the sheet
+      // clean and do not mark the saved layout dirty for a no-op.
+      delete next[column.key];
+    } else {
+      next[column.key] = JSON.stringify({
+        values: unique, blanks: Boolean(blanks),
+      });
+    }
+    this.options.setFilters?.(next);
+    this.closePopover();
+    if (before !== (next[column.key] || "")) this.options.onChange?.();
+    this.options.reRender?.();
+    flatAnnounce(!next[column.key]
+      ? `Filter cleared for ${column.label}`
+      : `${chosen} of ${total ?? "?"} values kept in ${column.label}`);
+  }
+
+  // "Clear filter" is not the same as "Apply with nothing ticked": it removes
+  // the filter entirely and restores every row.
+  clearFilter(column) {
+    const current = this.options.getFilters?.() || {};
+    const had = Boolean(current[column.key]);
+    const next = { ...current };
+    delete next[column.key];
+    this.options.setFilters?.(next);
+    this.closePopover();
+    if (had) this.options.onChange?.();
+    this.options.reRender?.();
+    flatAnnounce(`Filter cleared for ${column.label}`);
+  }
+
+  // Excel's AutoFilter list: every distinct value, search, (Select All),
+  // Clear filter, Apply and Cancel. `rows` is the unfiltered snapshot so the
+  // list does not shrink to the values already selected.
+  openValueList(anchor, column, rows) {
+    this.closePopover();
+    const popover = document.createElement("div");
+    popover.className = "flat-filter-pop flat-filter-list";
+    popover.setAttribute("role", "dialog");
+    popover.setAttribute("aria-label", `Filter ${column.label}`);
+
+    const label = document.createElement("div");
+    label.className = "flat-filter-title";
+    label.textContent = `Filter · ${column.label}`;
+
+    const search = document.createElement("input");
+    search.type = "search";
+    search.className = "flat-filter-search";
+    search.placeholder = "Search values…";
+    search.setAttribute("aria-label", `Search values in ${column.label}`);
+
+    const tools = document.createElement("div");
+    tools.className = "flat-filter-tools";
+    const selectAll = document.createElement("button");
+    selectAll.type = "button";
+    selectAll.className = "flat-filter-link";
+    selectAll.textContent = "Select all";
+    const clearSelection = document.createElement("button");
+    clearSelection.type = "button";
+    clearSelection.className = "flat-filter-link";
+    clearSelection.textContent = "Deselect all";
+    const clearFilter = document.createElement("button");
+    clearFilter.type = "button";
+    clearFilter.className = "flat-filter-link";
+    clearFilter.textContent = "Clear filter";
+    const custom = document.createElement("button");
+    custom.type = "button";
+    custom.className = "flat-filter-link";
+    custom.textContent = "Custom filter…";
+    custom.title = "Choose an operator and type a comparison";
+    tools.append(selectAll, clearSelection, clearFilter, custom);
+    const numeric = ["eur", "num", "int", "tys", "pct", "progress", "dec"]
+      .includes(column.fmt);
+    const dated = ["date", "datetime"].includes(column.fmt);
+    let presets = null;
+    if (numeric || dated) {
+      presets = document.createElement("button");
+      presets.type = "button";
+      presets.className = "flat-filter-link";
+      presets.textContent = dated ? "Date filters…" : "Number filters…";
+      presets.title = dated
+        ? "Before, after, between, today, this month, this quarter"
+        : "Equals, greater than, between, top values";
+      tools.appendChild(presets);
+    }
+
+    const list = document.createElement("div");
+    list.className = "flat-filter-values";
+    list.setAttribute("role", "group");
+    list.setAttribute("aria-label", `Values in ${column.label}`);
+
+    const footer = document.createElement("div");
+    footer.className = "flat-filter-actions";
+    const apply = document.createElement("button");
+    apply.type = "button";
+    apply.className = "btn small primary";
+    apply.textContent = "Apply";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "btn small";
+    cancel.textContent = "Cancel";
+    footer.append(apply, cancel);
+
+    const note = document.createElement("div");
+    note.className = "flat-filter-note";
+
+    popover.append(label, search, tools, list, note, footer);
+    document.body.appendChild(popover);
+
+    const active = this.filterValues(column);
+    const source = Array.isArray(rows) && rows.length
+      ? rows : (this.options.getRows?.() || []);
+    const distinct = this.distinctValues(source, column);
+    // Active filter: tick exactly its values. No filter: tick everything,
+    // including (Blanks) when the column has blanks. This is the Excel state.
+    const selected = new Set(active ? active.values : distinct.values);
+    let blanks = active ? active.blanks : distinct.values.includes("");
+    if (!active) selected.delete("");
+
+    const visible = (value, query) =>
+      !query || value.toLowerCase().includes(query.toLowerCase());
+    let allBox = null;
+    let matching = [];
+    const syncNote = () => {
+      const chosen = distinct.values.filter((value) =>
+        value === "" ? blanks : selected.has(value)).length;
+      note.textContent = distinct.truncated
+        ? `Showing first ${distinct.values.length} of ${distinct.total} values`
+        : `${chosen} of ${distinct.values.length} selected`;
+    };
+    const syncMaster = () => {
+      if (!allBox) return;
+      const checked = matching.filter((value) =>
+        value === "" ? blanks : selected.has(value)).length;
+      allBox.checked = matching.length > 0 && checked === matching.length;
+      allBox.indeterminate = checked > 0 && checked < matching.length;
+    };
+    // Rebuilding the whole list on every tick loses the scroll position and
+    // focus on a 500-value column. Individual toggles only refresh the master
+    // checkbox and the counter; a search or bulk action re-renders.
+    const render = () => {
+      const query = search.value.trim();
+      const fragment = document.createDocumentFragment();
+      // The "(Select all)" row is a tri-state master: clicking it selects all
+      // values still visible under the current search, matching Excel.
+      matching = distinct.values.filter((value) =>
+        value === "" ? blanks || visible("(Blanks)", query)
+          : visible(value, query));
+      const checkedVisible = matching.filter((value) =>
+        value === "" ? blanks : selected.has(value)).length;
+      const all = document.createElement("label");
+      all.className = "flat-filter-value is-all";
+      allBox = document.createElement("input");
+      allBox.type = "checkbox";
+      allBox.checked = matching.length > 0
+        && checkedVisible === matching.length;
+      allBox.indeterminate = checkedVisible > 0
+        && checkedVisible < matching.length;
+      allBox.addEventListener("change", () => {
+        matching.forEach((value) => {
+          if (value === "") blanks = allBox.checked;
+          else if (allBox.checked) selected.add(value);
+          else selected.delete(value);
+        });
+        list.querySelectorAll(
+          ".flat-filter-value:not(.is-all)").forEach((entry) => {
+          const value = entry.dataset.value ?? "";
+          const box = entry.querySelector("input");
+          if (box) {
+            box.checked = value === "(Blanks)"
+              ? blanks : selected.has(value);
+          }
+        });
+        syncMaster();
+        syncNote();
+      });
+      all.append(allBox, document.createTextNode("(Select all)"));
+      fragment.appendChild(all);
+
+      distinct.values.filter((value) => value !== "")
+        .filter((value) => visible(value, query))
+        .forEach((value) => {
+          const entry = document.createElement("label");
+          entry.className = "flat-filter-value";
+          entry.dataset.value = value;
+          const box = document.createElement("input");
+          box.type = "checkbox";
+          box.checked = selected.has(value);
+          box.addEventListener("change", () => {
+            if (box.checked) selected.add(value);
+            else selected.delete(value);
+            syncMaster();
+            syncNote();
+          });
+          entry.append(box, document.createTextNode(value));
+          if (!distinct.truncated) {
+            const count = document.createElement("span");
+            count.className = "flat-filter-count";
+            count.textContent = String(distinct.counts.get(value) || 0);
+            entry.appendChild(count);
+          }
+          fragment.appendChild(entry);
+        });
+      if (distinct.values.includes("") && visible("(Blanks)", query)) {
+        const entry = document.createElement("label");
+        entry.className = "flat-filter-value";
+        entry.dataset.value = "(Blanks)";
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.checked = blanks;
+        box.addEventListener("change", () => {
+          blanks = box.checked; syncMaster(); syncNote();
+        });
+        entry.append(box, document.createTextNode("(Blanks)"));
+        fragment.appendChild(entry);
+      }
+      if (!matching.length) {
+        const empty = document.createElement("div");
+        empty.className = "flat-filter-empty";
+        empty.textContent = "No values match this search.";
+        fragment.appendChild(empty);
+      }
+      list.replaceChildren(fragment);
+      list.scrollTop = 0;
+      syncNote();
+    };
+    search.addEventListener("input", render);
+    selectAll.addEventListener("click", () => {
+      distinct.values.forEach((value) => {
+        if (value === "") blanks = true; else selected.add(value);
+      });
+      render();
+    });
+    clearSelection.addEventListener("click", () => {
+      // Excel's "Deselect all" keeps the filter dialog open and leaves every
+      // box unticked; Apply then produces an intentional empty result.
+      selected.clear();
+      blanks = false;
+      render();
+    });
+    clearFilter.addEventListener("click", () => {
+      this.clearFilter(column);
+    });
+    custom.addEventListener("click", () => {
+      this.closePopover();
+      // Carry a single typed value into the comparison box so switching from
+      // the list to Custom keeps the user's intent.
+      const current = this.options.getFilters?.()?.[column.key] || "";
+      this.openPopover(anchor, column,
+        typeof current === "string" && !current.startsWith("{")
+          ? current : "");
+    });
+    if (presets) {
+      presets.addEventListener("click", () => {
+        this.closePopover();
+        this.openPresetMenu(anchor, column, distinct, dated);
+      });
+    }
+    apply.addEventListener("click", () => {
+      this.setFilterValues(
+        column, [...selected], blanks, distinct.values.length);
+    });
+    list.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && event.target.type === "checkbox") {
+        event.preventDefault();
+        apply.click();
+      }
+    });
+    cancel.addEventListener("click", () => this.closePopover());
+    search.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") this.closePopover();
+    });
+    render();
+
+    const rect = anchor.getBoundingClientRect();
+    const width = 260;
+    const height = 340;
+    const left = Math.min(
+      Math.max(8, rect.left), Math.max(8, window.innerWidth - width - 8));
+    const below = rect.bottom + 4;
+    popover.style.left = `${left}px`;
+    popover.style.top = `${below + height > window.innerHeight
+      ? Math.max(8, rect.top - height) : below}px`;
+    search.focus();
+    this.popover = popover;
+    document.addEventListener("pointerdown", this.onOutside);
+  }
+
+  // Excel's Date/Number Filters submenu. Every entry reduces to a predicate
+  // the stored filter format already supports ("<2025-10-01", "10..20", …),
+  // so presets need no schema change and still export identically.
+  openPresetMenu(anchor, column, distinct, dated) {
+    this.closePopover();
+    const popover = document.createElement("div");
+    popover.className = "flat-filter-pop flat-col-menu";
+    popover.setAttribute("role", "menu");
+    popover.setAttribute("aria-label", `${dated ? "Date" : "Number"} filters`);
+    const title = document.createElement("div");
+    title.className = "flat-filter-title";
+    title.textContent = `${column.label} · ${dated ? "Date" : "Number"} filters`;
+    popover.appendChild(title);
+
+    const add = (label, action) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "flat-menu-item";
+      button.setAttribute("role", "menuitem");
+      button.textContent = label;
+      button.addEventListener("click", () => {
+        this.closePopover();
+        action();
+      });
+      popover.appendChild(button);
+    };
+    const custom = (op) => this.openPopover(anchor, column, { op, value: "" });
+    const between = () => this.openPopover(anchor, column, {
+      op: "between", value: "", value2: "",
+    });
+
+    if (dated) {
+      add("Before…", () => custom("lt"));
+      add("After…", () => custom("gt"));
+      add("Between…", between);
+      const presets = [
+        ["Today", "today"], ["This month", "this_month"],
+        ["This quarter", "this_quarter"], ["Last 12 months", "last12"],
+      ];
+      presets.forEach(([label, kind]) => add(label, () => {
+        const range = flatDatePresetRange(kind);
+        if (range) this.applyTextFilter(column, range);
+      }));
+    } else {
+      add("Equals…", () => custom("equals"));
+      add("Does not equal…", () => custom("not"));
+      add("Greater than…", () => custom("gt"));
+      add("Greater than or equal to…", () => custom("gte"));
+      add("Less than…", () => custom("lt"));
+      add("Less than or equal to…", () => custom("lte"));
+      add("Between…", between);
+      // A top-N list cannot live in a per-row filter string; "N largest" is
+      // offered through the sort menu instead of silently mislabelling a sort.
+      if (distinct && distinct.values.length) {
+        const rule = document.createElement("div");
+        rule.className = "menu-sep";
+        rule.setAttribute("role", "separator");
+        popover.appendChild(rule);
+        add("Pick values…", () => this.openValueList(
+          anchor, column, this.options.getRows?.() || []));
+      }
+    }
+
+    document.body.appendChild(popover);
+    const rect = anchor.getBoundingClientRect();
+    const width = 220;
+    popover.style.left = `${Math.min(
+      Math.max(8, rect.left), Math.max(8, window.innerWidth - width - 8))}px`;
+    popover.style.top = `${Math.min(
+      Math.max(8, rect.bottom + 4),
+      Math.max(8, window.innerHeight - popover.offsetHeight - 8))}px`;
+    popover.querySelector("button")?.focus();
+    this.popover = popover;
+    document.addEventListener("pointerdown", this.onOutside);
+  }
+
+  filterRows(rows, filters = null, columns = null) {
     const active = Object.entries(filters || this.options.getFilters?.() || {})
       .filter(([, value]) => value);
     if (!active.length) return rows;
-    const columns = new Map(
-      (this.options.getColumns?.() || []).map((column) => [column.key, column]));
-    return rows.filter((row) => active.every(([key, text]) => {
-      const column = columns.get(key);
-      return column ? this.matches(row, column, text) : true;
-    }));
+    const byKey = new Map(
+      (columns || this.options.getColumns?.() || [])
+        .map((column) => [column.key, column]));
+    // Parse each active filter once; the old loop re-parsed the same JSON for
+    // every row (10k JSON.parse calls for a single value list).
+    const prepared = [];
+    for (const [key, text] of active) {
+      const column = byKey.get(key);
+      if (!column) continue;
+      prepared.push({ column, filter: this.prepareFilter(column, text) });
+    }
+    if (!prepared.length) return rows;
+    // The owner sorts first and filters second, so a value-list filter keeps
+    // the current sort order without a second 10k-row sort here.
+    return rows.filter((row) => prepared.every(
+      ({ column, filter }) => this.matchesPrepared(row, column, filter)));
   }
+}
+
+/* Active Flat filters as removable chips above the sheet.
+ *
+ * Excel keeps the filter state visible in the column header only; on a dense
+ * 20-column sheet that is easy to lose. The bar repeats every active filter
+ * (including the search box), offers one-click removal and a single Clear all.
+ * Hidden columns are shown too, so a column cannot disappear without a way to
+ * bring it back.
+ */
+function renderFlatFilterBar(card, config = {}) {
+  if (!card) return;
+  const allColumns = config.allColumns || config.columns || [];
+  const byKey = new Map(allColumns.map((column) => [column.key, column]));
+  const chips = [];
+  Object.entries(config.filters || {}).forEach(([key, text]) => {
+    if (!text) return;
+    const column = byKey.get(key);
+    chips.push({
+      type: "filter", key,
+      label: column?.label || key,
+      text: flatFilterText(text, column),
+    });
+  });
+  if (config.search) {
+    chips.push({ type: "search", text: config.search });
+  }
+  (config.hidden || []).forEach((entry) => {
+    const key = typeof entry === "string" ? entry : entry.key;
+    const label = typeof entry === "string"
+      ? (byKey.get(key)?.label || key) : entry.label;
+    chips.push({ type: "hidden", key, label });
+  });
+  let bar = card.querySelector(".flat-filter-bar");
+  if (!chips.length) {
+    bar?.remove();
+    return;
+  }
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.className = "flat-filter-bar";
+    bar.setAttribute("role", "group");
+    bar.setAttribute("aria-label", "Active Flat filters");
+    card.querySelector(".dgrid-wrap")?.before(bar);
+  }
+  const fragment = document.createDocumentFragment();
+  chips.forEach((chip) => {
+    const item = document.createElement("span");
+    item.className = `flat-chip is-${chip.type}`;
+    const label = document.createElement("span");
+    label.className = "flat-chip-label";
+    label.textContent = chip.type === "search" ? "Search"
+      : chip.type === "hidden" ? "Hidden" : chip.label;
+    const value = document.createElement("span");
+    value.className = "flat-chip-value";
+    value.textContent = chip.type === "hidden" ? chip.label : chip.text;
+    value.title = chip.type === "hidden"
+      ? `Show “${chip.label}” again` : String(chip.text);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "flat-chip-remove";
+    remove.textContent = "×";
+    remove.title = chip.type === "hidden"
+      ? `Show ${chip.label}` : `Remove filter ${chip.label}`;
+    remove.setAttribute("aria-label", remove.title);
+    remove.addEventListener("click", (event) => {
+      event.preventDefault();
+      if (chip.type === "filter") config.onClearFilter?.(chip.key);
+      else if (chip.type === "search") config.onClearSearch?.();
+      else config.onUnhide?.(chip.key);
+    });
+    item.append(label, value, remove);
+    fragment.appendChild(item);
+  });
+  const clear = document.createElement("button");
+  clear.type = "button";
+  clear.className = "flat-chip-clear";
+  clear.textContent = "Clear all";
+  clear.title = "Remove every Flat filter and restore hidden columns";
+  clear.addEventListener("click", (event) => {
+    event.preventDefault();
+    config.onClearAll?.();
+  });
+  fragment.appendChild(clear);
+  bar.replaceChildren(fragment);
 }
 
 /* Export control shared by every table.
@@ -886,17 +2256,32 @@ function renderExportControl(host, options, config = {}) {
  */
 const FLAT_PANEL_KEY = "mis.flatPanel.v1";
 
-function readFlatPanelPreference() {
+// Panel mode is a per-report choice: reading the hierarchy in Panel should not
+// force the product matrix into Panel too. The old key is migrated to the first
+// report that asks for it, then removed.
+function flatPanelKey(report) {
+  return report ? `${FLAT_PANEL_KEY}:${report}` : FLAT_PANEL_KEY;
+}
+
+function readFlatPanelPreference(report = null) {
   try {
-    return localStorage.getItem(FLAT_PANEL_KEY) === "on";
+    const key = flatPanelKey(report);
+    const stored = localStorage.getItem(key);
+    if (stored !== null) return stored === "on";
+    const legacy = localStorage.getItem(FLAT_PANEL_KEY);
+    if (legacy !== null && report) {
+      localStorage.setItem(key, legacy);
+      localStorage.removeItem(FLAT_PANEL_KEY);
+    }
+    return legacy === "on";
   } catch {
     return false;
   }
 }
 
-function setFlatPanelPreference(value) {
+function setFlatPanelPreference(value, report = null) {
   try {
-    localStorage.setItem(FLAT_PANEL_KEY, value ? "on" : "off");
+    localStorage.setItem(flatPanelKey(report), value ? "on" : "off");
   } catch { /* private mode */ }
 }
 
@@ -922,14 +2307,21 @@ function renderFlatPanel(host, config = {}) {
       </div>
       <div class="flat-panel-nav" role="group" aria-label="Record navigation">
         <button type="button" class="btn small" data-nav="first"
-          title="First record">« First</button>
+          title="First record (Home)">« First</button>
         <button type="button" class="btn small" data-nav="prev"
           title="Previous record (←)">‹ Prev</button>
         <span class="flat-panel-pos" aria-live="polite"></span>
+        <label class="flat-panel-goto">
+          <span class="sr-only">Go to record</span>
+          <input type="number" min="1" inputmode="numeric"
+            aria-label="Go to record number" title="Go to record (Enter)">
+        </label>
         <button type="button" class="btn small" data-nav="next"
           title="Next record (→)">Next ›</button>
         <button type="button" class="btn small" data-nav="last"
-          title="Last record">Last »</button>
+          title="Last record (End)">Last »</button>
+        <button type="button" class="btn small" data-nav="copy"
+          title="Copy this record as text">Copy</button>
       </div>
     </div>
     <div class="flat-panel-fields" role="list"></div>
@@ -946,7 +2338,9 @@ function renderFlatPanel(host, config = {}) {
     prev: root.querySelector('[data-nav="prev"]'),
     next: root.querySelector('[data-nav="next"]'),
     last: root.querySelector('[data-nav="last"]'),
+    copy: root.querySelector('[data-nav="copy"]'),
   };
+  const goto = root.querySelector(".flat-panel-goto input");
 
   const columnLabel = (column) =>
     config.columnLabel?.(column) || column.label || column.key || "";
@@ -955,6 +2349,7 @@ function renderFlatPanel(host, config = {}) {
 
   const buildField = (column) => {
     const row = rows[index];
+    const filterActive = config.filters?.[column.key];
     const field = document.createElement("div");
     field.className = "flat-panel-field";
     field.setAttribute("role", "listitem");
@@ -989,10 +2384,10 @@ function renderFlatPanel(host, config = {}) {
     filter.className = "flat-col-filter flat-panel-filter";
     filter.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="
       M2 3h12L9.4 8.1v3.8L6.6 13V8.1Z"/></svg>`;
-    const active = config.filters?.[column.key];
+    const active = filterActive;
     if (active) filter.classList.add("is-active");
     filter.title = active
-      ? `Filtered: ${active} — click to edit`
+      ? `${flatFilterText(active, column)} — click to edit`
       : `Filter ${columnLabel(column)}`;
     filter.setAttribute("aria-label", filter.title);
     filter.addEventListener("click", (event) => {
@@ -1020,6 +2415,9 @@ function renderFlatPanel(host, config = {}) {
     buttons.prev.disabled = !total || index === 0;
     buttons.next.disabled = !total || index >= total - 1;
     buttons.last.disabled = !total || index >= total - 1;
+    buttons.copy.disabled = !total;
+    goto.max = String(Math.max(1, total));
+    goto.value = total ? String(index + 1) : "";
     kicker.textContent = total
       ? (config.kicker?.(row, index, total) || "FLAT RECORD")
       : "FLAT RECORD";
@@ -1063,6 +2461,36 @@ function renderFlatPanel(host, config = {}) {
   buttons.prev.addEventListener("click", () => go(index - 1));
   buttons.next.addEventListener("click", () => go(index + 1));
   buttons.last.addEventListener("click", () => go(rows.length - 1));
+  buttons.copy.addEventListener("click", () => {
+    const row = rows[index];
+    if (!row) return;
+    const text = columns.map((column) => {
+      const label = columnLabel(column);
+      const rendered = config.renderValue?.(column, row, index);
+      const value = rendered instanceof Node
+        ? (rendered.textContent || "").trim()
+        : String(rendered ?? "");
+      return `${label}\t${value}`;
+    }).join("\n");
+    void flatCopyText(`${config.title?.(row, index, rows.length) || ""
+      }\n${text}`.trim());
+    flatAnnounce("Record copied to the clipboard");
+  });
+  goto.addEventListener("change", () => {
+    const target = Number(goto.value);
+    if (!Number.isFinite(target)) {
+      refresh();
+      return;
+    }
+    go(Math.round(target) - 1);
+    root.focus({ preventScroll: true });
+  });
+  goto.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      goto.dispatchEvent(new Event("change"));
+    }
+  });
   root.addEventListener("keydown", (event) => {
     if (event.target.closest("input, select, textarea")) return;
     if (event.ctrlKey || event.altKey || event.metaKey) return;
@@ -1102,6 +2530,25 @@ function renderFlatPanel(host, config = {}) {
  * compact toolbar control, the dirty marker and the network calls.
  */
 const FLAT_DEFAULT_LAYOUT = "Default";
+
+/* A shared link carries the whole Flat layout in `flat` (base64url) plus the
+ * report id in `flat_page`. The snapshot is read once at startup: page routing
+ * rewrites the query string, so later reads would lose the link.
+ */
+const FLAT_LINK_PARAM = (() => {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const density = params.get("density");
+    return {
+      report: params.get("flat_page") || "",
+      layout: flatDecodeLayout(params.get("flat")),
+      density: ["compact", "comfortable", "flat"].includes(density)
+        ? density : null,
+    };
+  } catch {
+    return { report: "", layout: null, density: null };
+  }
+})();
 
 async function flatLayoutsRequest(path, method = "GET", body = undefined) {
   const response = await fetch(path, {
@@ -1146,6 +2593,8 @@ class FlatPreferences {
     this.root = null;
     this.els = null;
     this.baseline = this.serialise();
+    this.shared = FLAT_LINK_PARAM.report === this.report
+      ? FLAT_LINK_PARAM.layout : null;
   }
 
   defaultPayload() {
@@ -1155,7 +2604,13 @@ class FlatPreferences {
       column_order: [],
       filters: {},
       sort: null,
+      sorts: [],
+      column_widths: {},
+      hidden_columns: [],
+      search: "",
       freeze_columns: true,
+      freeze_count: 2,
+      panel: false,
       updated_at: null,
       builtin: true,
     };
@@ -1171,9 +2626,38 @@ class FlatPreferences {
     const sort = raw.sort && typeof raw.sort.key === "string" && raw.sort.key
       ? { key: raw.sort.key, dir: raw.sort.dir === 1 ? 1 : -1 }
       : null;
+    const sorts = Array.isArray(raw.sorts)
+      ? raw.sorts.filter((entry) => entry && typeof entry.key === "string"
+        && entry.key).slice(0, 4)
+        .map((entry) => ({ key: entry.key, dir: entry.dir === 1 ? 1 : -1 }))
+      : (sort ? [sort] : []);
+    const widths = {};
+    Object.keys(raw.column_widths || {}).forEach((key) => {
+      const value = Number(raw.column_widths[key]);
+      if (Number.isFinite(value)) {
+        widths[key] = Math.max(40, Math.min(900, Math.round(value)));
+      }
+    });
+    const hidden = Array.isArray(raw.hidden_columns)
+      ? raw.hidden_columns.filter((key) => typeof key === "string" && key)
+      : [];
     const freeze = typeof raw.freeze_columns === "boolean"
       ? raw.freeze_columns : true;
-    return { column_order: order, filters, sort, freeze_columns: freeze };
+    const freezeCount = Number.isInteger(raw.freeze_count)
+      ? Math.max(0, Math.min(50, raw.freeze_count))
+      : (freeze ? 2 : 0);
+    return {
+      column_order: order,
+      filters,
+      sort: sorts[0] || null,
+      sorts,
+      column_widths: widths,
+      hidden_columns: hidden,
+      search: String(raw.search || "").slice(0, 200),
+      freeze_columns: freeze,
+      freeze_count: freezeCount,
+      panel: Boolean(raw.panel),
+    };
   }
 
   serialise(value = this.state()) {
@@ -1182,20 +2666,51 @@ class FlatPreferences {
       const text = String(value.filters[key] ?? "").trim();
       if (text) filters[key] = text;
     });
-    const sort = value.sort
-      ? { key: String(value.sort.key), dir: value.sort.dir === 1 ? 1 : -1 }
-      : null;
+    const sorts = (value.sorts || (value.sort ? [value.sort] : []))
+      .map((entry) => ({
+        key: String(entry.key), dir: entry.dir === 1 ? 1 : -1,
+      }));
+    const widths = {};
+    Object.keys(value.column_widths || {}).sort().forEach((key) => {
+      widths[key] = Number(value.column_widths[key]);
+    });
     return JSON.stringify({
       column_order: value.column_order.map(String),
       filters,
-      sort,
+      sort: sorts[0] || null,
+      sorts,
+      column_widths: widths,
+      hidden_columns: [...(value.hidden_columns || [])].sort(),
+      search: String(value.search || ""),
       freeze_columns: value.freeze_columns !== false,
+      freeze_count: Number.isInteger(value.freeze_count)
+        ? value.freeze_count : (value.freeze_columns !== false ? 2 : 0),
+      panel: Boolean(value.panel),
     });
   }
 
   setVisible(visible) {
     this.visible = Boolean(visible);
     if (this.root) this.root.hidden = !this.visible;
+  }
+
+  // Absolute URL that reopens this report with the current Flat state. The
+  // layout travels as base64url `flat`, the report as `flat_page`, so the link
+  // survives routing and needs no server-side saved layout.
+  shareUrl() {
+    if (!this.report) return "";
+    const params = new URLSearchParams();
+    params.set("page", this.report);
+    if (typeof state === "object" && state) {
+      if (state.from) params.set("from", state.from);
+      if (state.to) params.set("to", state.to);
+      if (state.asOf) params.set("as_of", state.asOf);
+      if (state.attribution) params.set("attribution", state.attribution);
+    }
+    params.set("flat_page", this.report);
+    params.set("flat", flatEncodeLayout(flatExportLayout(this.state())));
+    params.set("density", "flat");
+    return `${window.location.origin}${window.location.pathname}?${params}`;
   }
 
   markDirty() {
@@ -1244,7 +2759,9 @@ class FlatPreferences {
     freeze.type = "checkbox";
     freeze.addEventListener("change", () => {
       if (this.applying || this.busy) return;
-      this.options.setFreeze?.(freeze.checked);
+      // Legacy checkbox: on = freeze the default identity prefix, off = none.
+      // The header menu's "Freeze up to this column" sets an exact count.
+      this.options.setFreeze?.(freeze.checked ? 2 : 0, freeze.checked);
       this.options.reRender?.();
       this.markDirty();
     });
@@ -1260,6 +2777,75 @@ class FlatPreferences {
     makeDefault.type = "button";
     makeDefault.className = "btn small";
     makeDefault.addEventListener("click", () => void this.toggleDefault());
+
+    // Link / JSON / Import are occasional actions: one compact "Share" menu
+    // keeps the dense toolbar from overflowing to a second line.
+    const share = document.createElement("button");
+    share.type = "button";
+    share.className = "btn small flat-prefs-share";
+    share.textContent = "Share ▾";
+    share.setAttribute("aria-haspopup", "menu");
+    share.setAttribute("aria-expanded", "false");
+    share.title = "Copy a link to this view, or exchange the layout as JSON";
+    const shareMenu = document.createElement("div");
+    shareMenu.className = "flat-prefs-menu";
+    shareMenu.setAttribute("role", "menu");
+    shareMenu.setAttribute("aria-label", "Share layout");
+    shareMenu.hidden = true;
+    const shareItem = (label, hint, action) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "flat-menu-item";
+      button.setAttribute("role", "menuitem");
+      button.textContent = label;
+      button.title = hint;
+      button.addEventListener("click", () => {
+        this.closeShareMenu();
+        action();
+      });
+      shareMenu.appendChild(button);
+      return button;
+    };
+    shareItem("Copy link to this view",
+      "Opens this exact layout, filters and sort for a signed-in colleague",
+      () => {
+        const url = this.shareUrl();
+        if (!url) return;
+        void flatCopyText(url).then(() => {
+          this.error = "";
+          flatAnnounce("Flat view link copied to the clipboard");
+          if (typeof showToast === "function") {
+            showToast("Link to this Flat view copied.", { type: "success" });
+          }
+        });
+      });
+    shareItem("Download layout as JSON",
+      "A small file you can send or commit", () => this.exportJson());
+    const file = document.createElement("input");
+    file.type = "file";
+    file.accept = "application/json,.json";
+    file.hidden = true;
+    file.addEventListener("change", () => {
+      const picked = file.files && file.files[0];
+      file.value = "";
+      if (!picked) return;
+      void picked.text().then((text) => this.importJson(text));
+    });
+    shareItem("Import layout from JSON…",
+      "Load a layout another user exported; it stays unsaved until Save as…",
+      () => file.click());
+    share.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.toggleShareMenu();
+    });
+    shareMenu.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        this.closeShareMenu();
+        share.focus();
+      }
+    });
 
     const update = document.createElement("button");
     update.type = "button";
@@ -1299,6 +2885,12 @@ class FlatPreferences {
     name.autocomplete = "off";
     name.placeholder = "Layout name";
     name.setAttribute("aria-label", "New layout name");
+    name.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        this.closeForm();
+      }
+    });
     const confirm = document.createElement("button");
     confirm.type = "submit";
     confirm.className = "btn small primary";
@@ -1321,12 +2913,50 @@ class FlatPreferences {
 
     root.append(
       caption, select, freezeLabel, status, makeDefault,
-      update, save, remove, reset, form, error);
+      update, save, remove, reset, share, shareMenu, file, form, error);
     this.root = root;
     this.els = {
-      select, freeze, status, makeDefault, update, save, remove, reset,
-      form, name, error,
+      select, freeze, status, makeDefault, update, save, remove, reset, share,
+      shareMenu, file, form, name, error,
     };
+  }
+
+  toggleShareMenu() {
+    const menu = this.els?.shareMenu;
+    const button = this.els?.share;
+    if (!menu || !button) return;
+    const open = menu.hidden;
+    menu.hidden = !open;
+    button.setAttribute("aria-expanded", String(open));
+    button.classList.toggle("is-open", open);
+    if (open) {
+      menu.style.left = "0px";
+      const rect = button.getBoundingClientRect();
+      menu.style.left = `${Math.max(8, Math.min(
+        rect.left, window.innerWidth - menu.offsetWidth - 8))}px`;
+      menu.style.top = `${Math.min(
+        rect.bottom + 3, window.innerHeight - menu.offsetHeight - 8)}px`;
+      menu.querySelector("button")?.focus();
+      // A document listener closes the menu on the next outside click, the
+      // same contract as the column menu and the value list.
+      this.shareOutside = (event) => {
+        if (menu.contains(event.target) || button.contains(event.target)) return;
+        this.closeShareMenu();
+      };
+      document.addEventListener("pointerdown", this.shareOutside);
+    }
+  }
+
+  closeShareMenu() {
+    const menu = this.els?.shareMenu;
+    if (!menu) return;
+    menu.hidden = true;
+    this.els?.share?.setAttribute("aria-expanded", "false");
+    this.els?.share?.classList.remove("is-open");
+    if (this.shareOutside) {
+      document.removeEventListener("pointerdown", this.shareOutside);
+      this.shareOutside = null;
+    }
   }
 
   render() {
@@ -1359,6 +2989,14 @@ class FlatPreferences {
     remove.disabled = this.busy;
     reset.disabled = this.busy;
     makeDefault.disabled = this.busy;
+    if (this.els?.share) this.els.share.disabled = this.busy;
+    if (this.els?.shareMenu && !this.els.shareMenu.hidden) {
+      // The menu floats; keep it anchored when the toolbar re-renders.
+      const rect = this.els.share.getBoundingClientRect();
+      this.els.shareMenu.style.top = `${Math.min(
+        rect.bottom + 3,
+        window.innerHeight - this.els.shareMenu.offsetHeight - 8)}px`;
+    }
     const named = this.active !== FLAT_DEFAULT_LAYOUT;
     const isDefault = named && this.active === this.defaultName;
     const clearing = isDefault
@@ -1406,11 +3044,15 @@ class FlatPreferences {
   layoutFor(name) {
     if (name === FLAT_DEFAULT_LAYOUT) {
       return {
-        column_order: [], filters: {}, sort: null, freeze_columns: true,
+        column_order: [], filters: {}, sort: null, sorts: [],
+        column_widths: {}, hidden_columns: [], search: "",
+        freeze_columns: true, freeze_count: 2, panel: false,
       };
     }
     return this.configs.find((config) => config.name === name) || {
-      column_order: [], filters: {}, sort: null, freeze_columns: true,
+      column_order: [], filters: {}, sort: null, sorts: [],
+      column_widths: {}, hidden_columns: [], search: "",
+      freeze_columns: true, freeze_count: 2, panel: false,
     };
   }
 
@@ -1428,13 +3070,42 @@ class FlatPreferences {
       && layout.sort.key
       ? { key: layout.sort.key, dir: layout.sort.dir === 1 ? 1 : -1 }
       : null;
+    const sorts = Array.isArray(layout && layout.sorts)
+      ? layout.sorts.filter((entry) => entry && typeof entry.key === "string"
+        && entry.key).slice(0, 4)
+        .map((entry) => ({ key: entry.key, dir: entry.dir === 1 ? 1 : -1 }))
+      : (sort ? [sort] : []);
+    const widths = {};
+    Object.keys((layout && layout.column_widths) || {}).forEach((key) => {
+      const value = Number(layout.column_widths[key]);
+      if (Number.isFinite(value)) {
+        widths[key] = Math.max(40, Math.min(900, Math.round(value)));
+      }
+    });
+    const hidden = Array.isArray(layout && layout.hidden_columns)
+      ? layout.hidden_columns.filter((key) => typeof key === "string" && key)
+      : [];
     const freeze = !layout || typeof layout.freeze_columns !== "boolean"
       ? true : layout.freeze_columns;
+    const freezeCount = layout && Number.isInteger(layout.freeze_count)
+      ? Math.max(0, Math.min(50, layout.freeze_count))
+      : (freeze ? 2 : 0);
     this.applying = true;
     try {
       this.options.applyState?.({
-        column_order: order, filters, sort, freeze_columns: freeze,
+        column_order: order, filters, sort, sorts,
+        column_widths: widths, hidden_columns: hidden,
+        freeze_columns: freeze, freeze_count: freezeCount,
+        panel: Boolean(layout && layout.panel),
+        // Default must not overwrite the per-report Table/Panel preference;
+        // only a saved or shared layout decides Table vs Panel explicitly.
+        panelExplicit: layout?.panelExplicit === true
+          || this.active !== FLAT_DEFAULT_LAYOUT
+          || Boolean(this.shared) || Boolean(layout && layout.panel),
       });
+      if (layout && typeof layout.search === "string") {
+        this.options.applySearch?.(layout.search);
+      }
     } finally {
       this.applying = false;
     }
@@ -1454,9 +3125,18 @@ class FlatPreferences {
         `/api/preferences/flat?report=${encodeURIComponent(this.report)}`);
       if (token !== this.loadToken) return;
       this.applyServerPayload(payload);
-      const initial = this.defaultName || this.active;
-      this.active = initial;
-      this.applyLayout(this.layoutFor(initial));
+      if (this.shared) {
+        // A shared link opens exactly the sender's view; it is not saved as
+        // anyone's layout and the picker falls back to the built-in Default.
+        this.active = FLAT_DEFAULT_LAYOUT;
+        this.applyLayout(this.shared);
+        this.shared = null;
+        this.dirty = true;
+      } else {
+        const initial = this.defaultName || this.active;
+        this.active = initial;
+        this.applyLayout(this.layoutFor(initial));
+      }
     } catch (err) {
       if (token !== this.loadToken) return;
       this.error = `Layouts unavailable: ${err.message}`;
@@ -1644,5 +3324,65 @@ class FlatPreferences {
     if (!this.dirty) return true;
     return typeof window.confirm === "function"
       ? window.confirm("Discard unsaved layout changes?") : true;
+  }
+
+  // A layout file is deliberately tiny and human-readable: the same state the
+  // server stores, without the report/user/updated_at metadata.
+  exportJson() {
+    const payload = {
+      kind: "mis.flat.layout",
+      version: 1,
+      report: this.report,
+      name: this.active,
+      ...flatExportLayout(this.state()),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)],
+      { type: "application/json" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = `flat-${this.report}-${this.active || "view"}.json`
+      .replace(/[^\w.-]+/g, "-");
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    flatAnnounce("Layout downloaded as JSON");
+  }
+
+  async importJson(text) {
+    let payload = null;
+    try {
+      payload = JSON.parse(String(text || ""));
+    } catch {
+      this.error = "That file is not valid JSON";
+      this.render();
+      return;
+    }
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      this.error = "That file does not contain a Flat layout";
+      this.render();
+      return;
+    }
+    if (payload.report && payload.report !== this.report) {
+      this.error = `That layout belongs to ${payload.report}`;
+      this.render();
+      return;
+    }
+    this.error = "";
+    // Imported layouts are shown as an unsaved copy; the user decides whether
+    // to save, rename or keep it as a one-off view.
+    this.active = FLAT_DEFAULT_LAYOUT;
+    this.applyLayout({
+      ...this.defaultPayload(),
+      ...flatExportLayout(payload),
+      panelExplicit: true,
+      panel: Boolean(payload.panel),
+    });
+    this.dirty = true;
+    this.render();
+    flatAnnounce("Layout imported");
+    if (typeof showToast === "function") {
+      showToast("Layout imported. Use Save as… to keep it.", { type: "success" });
+    }
   }
 }

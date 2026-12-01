@@ -49,7 +49,13 @@ async def save_layout(
         return await service.save(
             user.code, body.report, body.name, body.column_order,
             body.filters, body.sort.model_dump() if body.sort else None,
-            body.freeze_columns)
+            body.freeze_columns,
+            sorts=[entry.model_dump() for entry in body.sorts],
+            column_widths=body.column_widths,
+            hidden_columns=body.hidden_columns,
+            search=body.search,
+            freeze_count=body.freeze_count,
+            panel=body.panel)
     except FlatPreferenceError as exc:
         raise _error(exc) from None
 

@@ -33,7 +33,7 @@ a global stylesheet change.
 |---|---|
 | Expand a row | Fetch only the children of that node; cache the response; insert the child rows directly below their parent. |
 | Collapse a row | Hide the cached subtree. No request, no re-render of other branches. |
-| Expand all / Collapse all | Expand all loads every level in one bulk `GET /api/hierarchy-drill/tree` request derived from the cached full export (about 0.2–0.4 s on the 190k-row demo warehouse) instead of one aggregation request per region and branch; repeated clicks are free. `Collapse all` cancels a running expansion immediately (the in-flight request is aborted). Both buttons stay visible but disabled in Flat, which has no group rows. |
+| Expand all / Collapse all | Expand all loads every level in one bulk `GET /api/hierarchy-drill/tree` request derived from the cached full export (about 0.2–0.4 s on the 190k-row demo warehouse) instead of one aggregation request per region and branch; repeated clicks are free. `Collapse all` cancels a running expansion immediately (the in-flight request is aborted). Flat has no group rows, so both buttons are hidden in Flat and the toolbar uses the space for Panel and the layout picker. |
 | Search | Filters loaded rows and keeps their ancestors visible; a query of two or more characters expands the tree once, then subsequent keystrokes are local. |
 | Sort | Sorts siblings inside each parent; client-side re-render, no request. |
 | Select cells | Click, drag or Shift-click a rectangle. Keyboard arrows extend the block with Shift; `Ctrl+A` selects all rows and columns currently in scope. In Flat, `Ctrl+Arrow` jumps to the table edge (Excel-style); add Shift to extend the selection to that edge. |
@@ -130,24 +130,38 @@ no total row: the sheet is every leaf row (advisors in the demo). Entering
 Flat calls `GET /api/hierarchy-drill/flat`, which reuses the full export cache
 and returns all leaves in one request; the client fallback loads the cached
 one-level API only if that endpoint is unavailable. `Expand all` / `Collapse
-all` stay in the toolbar but are disabled in Flat, and search matches a leaf
-through its own name/code or any ancestor (so searching `Dublin` returns the
-Dublin advisors).
+all` are hidden in Flat (there are no groups to expand), and search matches a
+leaf through its own name/code or any ancestor (so searching `Dublin` returns
+the Dublin advisors).
 
 The Flat header controls are shared with every product sheet through
 `GridSelectionController` / `FlatColumnTools`: drag the `⋮⋮` grip to reorder
-columns, or click the funnel to filter one column (plain text, or numeric
-comparisons such as `>100`, `<=5`). A type badge (`DT`, `#`, `%`, `S`) and an
-active-filter marker sit in the same 20px header. Selection, `Ctrl+Arrow`
-edge jumps and `Ctrl+Shift+Arrow` extension use the same controller as the
-product pages.
+columns, or focus it and press `Alt+←/→` (Shift for five columns) for a
+keyboard move. Clicking the funnel opens the Excel-style AutoFilter value list:
+a search box, a tri-state `(Select all)` row, `Deselect all`, `Clear filter`,
+`Custom filter…`, a checkbox per distinct value with its row count, and
+`Apply`/`Cancel`. A type badge (`DT`, `#`, `%`, `S`) and an active-filter marker
+sit in the same 20px header. Selection, `Ctrl+Arrow` edge jumps and
+`Ctrl+Shift+Arrow` extension use the same controller as the product pages.
 
 The Flat toolbar also has a layout picker. The signed-in user can save several
-named combinations of column order, filters, sort and the freeze choice, switch
-between them, and mark one as the report default so it opens automatically.
-`Clean` always restores the original order, no filters, frozen `Code`/`Name` and
-the report's default sort. Layouts are stored per user and report in
+named combinations of column order, width, filters, multi-key sort, hidden
+columns, frozen prefix, panel mode and the current search, switch between them,
+and mark one as the report default so it opens automatically. `Clean` restores
+the original order, no filters, frozen `Code`/`Name` and the report's default
+sort. `Link` copies a URL that reopens this exact view for another signed-in
+user; `JSON` downloads the layout and `Import` loads one without saving it until
+the user chooses `Save as…`. Layouts are stored per user and report in
 `var/cache/mis_preferences`; see [`flat-preferences.md`](flat-preferences.md).
+
+The `⋮` menu in every Flat header (or a right-click on the header) offers
+`Sort ascending`, `Sort descending`, `Add to current sort` (Shift-click the
+header does the same), `Filter…`, `Hide column`, `Freeze up to this column`,
+`Autofit width` and `Reset width`. Dragging the right edge of a header resizes
+that column; double-clicking the grip autofits. `Freeze up to this column` pins
+every leading display column up to and including the chosen one, at any count;
+`left` offsets are computed from the rendered widths, so resize and freeze work
+together.
 
 The export and Flat payloads are built by `_HierarchyContext`. It loads the
 dimensions, sales and advisor-performance tables once, filters the current and
@@ -161,11 +175,34 @@ for a full export.
 
 The body is windowed rather than fully mounted. `renderDrillFlatBody` keeps only
 the visible rows plus ten rows of overscan, with spacer rows preserving the
-native scrollbar and scroll height. A `ResizeObserver` re-windows when the grid
-gains a scrollbar, expands after a filter, or changes layout. Sorting and search
-rebuild the logical leaf list; scrolling only replaces the mounted window. Row
-and column selectors highlight the current range without materialising the full
-table, and the data-level clipboard makes off-window selection exact.
+native scrollbar and scroll height. Header and row geometry are owned by
+`grid-mechanics.js` (`FLAT_ROW_HEIGHT`/`FLAT_HEADER_HEIGHT`) and measured from
+the DOM after the first paint, so a font change cannot silently drift the
+window. A `ResizeObserver` re-windows when the grid gains a scrollbar, expands
+after a filter, or changes layout. Search is debounced by 140 ms before it
+filters 10k leaves; scrolling only replaces the mounted window. Row and column
+selectors highlight the current range without materialising the full table,
+and the data-level clipboard makes off-window selection exact.
+
+The styled `report` export carries the active Flat layout: column order,
+widths, hidden columns, AutoFilter value lists, multi-key sort, the frozen
+prefix and the current search text arrive as a validated base64url
+`flat`/`flat_q` query pair (`parse_flat_layout`) and are applied to the
+workbook's `Flat` sheet. Hidden columns are dropped from that sheet and the
+saved pixel widths become Excel column widths. The `Hierarchy` sheet stays the
+complete tree; only `Flat` mirrors the screen.
+`XLSB simple` remains a plain, unfiltered table for pivoting.
+
+The filter and sort twin lives in `apply_flat_layout`. Because a value list
+stores the rendered label, the engine formats each cell the same way the sheet
+does before comparing (`86,6%`, `527 404 580`, `-0` for a small negative amount,
+`Below plan` for the status key), accepts both locales (a non-breaking-space or
+comma grouping), treats blanks as the `(Blanks)` bucket rather than the em dash,
+keeps blanks last in both sort directions, and orders text the way
+`localeCompare('pl-PL')` does (`lama`, `Lublin`, `Łódź`, `Łukasz`). Search uses
+the identity text plus the parent region/branch path, which is where the sheet's
+search box looks. These rules are covered by `tests/test_flat_export.py` and
+were checked end to end against a real download.
 
 ## Browser-side custom columns
 

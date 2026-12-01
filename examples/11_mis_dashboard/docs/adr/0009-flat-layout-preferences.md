@@ -73,5 +73,5 @@ controls.
 ## Acceptance evidence
 
 - [x] Code reference: `app/services/flat_preferences.py`, `app/api/routes/preferences.py`, `static/grid-mechanics.js`
-- [x] Test reference: `tests/test_flat_preferences.py`, `tools/visual_check.py`
+- [x] Test reference: `tests/test_flat_preferences.py`, `tests/test_flat_export.py`, `tools/visual_check.py`
 - [ ] Operational/security review: deployment-specific

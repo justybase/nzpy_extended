@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 from typing import Any
+from zipfile import ZipFile
 
 import pytest
 
@@ -279,6 +280,50 @@ async def test_xlsb_report_export_contains_all_levels() -> None:
         assert flat_rows[1][2] == 25000.0
     finally:
         Path(result.path).unlink()
+
+
+async def test_flat_layout_mirrors_order_filters_and_freeze_in_export() -> None:
+    """The Flat sheet must follow the browser layout, not just the period."""
+    import base64
+    import json
+    from xlspy import ExcelReader
+    from app.services.export_service import parse_flat_layout
+
+    payload = {
+        # The browser sends only the columns it shows; Level/Detail are hidden
+        # there and the server keeps them in their original slots.
+        "column_order": ["name", "amount", "code", "plan", "attainment",
+                         "mom", "deals", "avg_ticket", "share", "commission",
+                         "quality", "rating", "status"],
+        "filters": {"name": "Sean"},
+        "sort": {"key": "amount", "dir": -1},
+        "freeze_columns": False,
+        # Hidden columns disappear from the Flat sheet; widths become Excel
+        # column widths scaled from the browser pixels.
+        "hidden_columns": ["quality"],
+        "column_widths": {"name": 320},
+    }
+    encoded = base64.urlsafe_b64encode(
+        json.dumps(payload).encode()).decode().rstrip("=")
+    export_service = ExportService(ReportService(FakeRepository(TABLES), ttl=60))
+    # xlsx so the worksheet XML can be inspected for the freeze pane; the
+    # workbook code path is shared with xlsb.
+    result = await export_service.export_hierarchy(
+        "xlsx", "2025-09", "2025-10", FULL_USER,
+        flat_layout=parse_flat_layout(encoded))
+    try:
+        with ExcelReader(result.path) as reader:
+            flat_rows = reader.read_all("Flat")
+        with ZipFile(result.path) as archive:
+            xml = archive.read("xl/worksheets/sheet2.xml").decode()
+    finally:
+        Path(result.path).unlink()
+    assert flat_rows[0][:3] == ["Name", "Booked", "Code"]
+    assert "Quality" not in flat_rows[0]
+    assert [row[0] for row in flat_rows[1:]] == ["Sean Murphy"]
+    # Freeze off: the Flat sheet keeps only the header row frozen.
+    assert 'ySplit="1" topLeftCell="A2"' in xml
+    assert 'xSplit="2"' not in xml
 
 
 async def test_xlsb_simple_export_is_a_flat_filterable_table() -> None:
