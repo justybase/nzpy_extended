@@ -165,6 +165,7 @@ validation, streaming behavior, and error handling.
 | [Async API](docs/async_api.md) | Async connection, cursor, SSL, and API limitations |
 | [Sync API](docs/sync_api.md) | Synchronous DB-API connection and cursor reference |
 | [Migrating from pyodbc](docs/pyodbc_migration.md) | Drop-in migration guide: type mapping, connection strings, transactions, and known ODBC defects |
+| [Large-read benchmark](docs/large_read_benchmark.md) | pyodbc vs native vs pure Python on a 400 000-row read: appliance-vs-client split, CPU, memory, width and thread scaling |
 | [PEP 249 compliance](docs/pep249_compliance.md) | Supported behavior and known deviations |
 | [Connection pools](docs/pool.md) | Pool types, configuration, and lifecycle |
 | [Timeouts and cancellation](docs/timeout_and_cancel.md) | Timeout scopes, cancellation, and session behavior |
@@ -183,6 +184,14 @@ end-to-end performance depends on the query, data types, server, network, and
 client hardware. See the [benchmark results and methodology](docs/benchmarks.md)
 before comparing measurements; they are workload-specific and are not a
 throughput guarantee.
+
+For a direct comparison against `pyodbc` on a large read, including a
+measurement of how much of the wall time is the appliance versus the client,
+see [Large-read benchmark](docs/large_read_benchmark.md). Its headline: the
+appliance finished its whole share of a 400 000-row scan and sort in ~20 ms,
+so 97–99 % of the time was client-side, and the default native build
+completed the read about **2.1× faster than pyodbc** while using **2.5× less
+CPU per row**.
 
 To deliberately use the pure-Python decoder:
 

@@ -84,6 +84,12 @@ disallow_untyped_defs = false
 module = "pyodbc"
 ignore_missing_imports = true
 
+# These are operator-run measurement scripts, not library code. They trade
+# typing for readable experiment loops and are never imported by the package.
+[[tool.mypy.overrides]]
+module = "tests.benchmarks.*"
+ignore_errors = true
+
 [tool.pyright]
 pythonVersion = "3.11"
 typeCheckingMode = "strict"

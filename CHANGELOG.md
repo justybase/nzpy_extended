@@ -19,6 +19,15 @@ All notable changes to `nzpy_extended` are documented in this file.
   as text). Skipped when `pyodbc` or the ODBC driver is absent.
 - `examples/22_pyodbc_migration.py`: side-by-side runnable comparison.
 - `odbc` optional dependency extra (`pyodbc>=5`) for the comparison tests.
+- `docs/large_read_benchmark.md`: measured comparison of `pyodbc`, the native
+  decoder and the pure-Python decoder on a 400 000-row read, over both the sync
+  and async APIs. It includes an appliance-vs-client split that shows the
+  appliance finishes its share in ~20 ms while 97–99 % of the wall time is
+  client-side, plus CPU, peak RSS, width and thread scaling. The default native
+  build is ~2.1× faster than `pyodbc` and uses ~2.5× less CPU per row.
+- `tests/benchmarks/`: the harnesses behind that page
+  (`bench_large_read.py`, `bench_server_vs_client.py`,
+  `bench_network_or_cpu.py`).
 
 ### Fixed
 
