@@ -123,6 +123,12 @@ class ReferenceConnection:
             text=True,
             bufsize=1,
             env=env,
+            # The bridge emits UTF-8 JSON. Without an explicit encoding Python
+            # decodes the child's stdout with the ANSI code page on Windows
+            # (cp1250 here), which corrupts non-ASCII values such as
+            # 'Sábado' and made the parity tests fail for a cosmetic reason.
+            encoding="utf-8",
+            errors="strict",
         )
 
     def cursor(self) -> ReferenceCursor:

@@ -13,6 +13,9 @@ _SHARED_REFERENCE = None
 _OPTIONAL_RELATIONS = (
     "JUST_DATA.ADMIN.CUSTOMERADDRESS",
     "JUST_DATA.ADMIN.CUSTOMERDATA",
+    # Fixture table used by the Node reference corpus; it is not part of the
+    # standard JUST_DATA appliance image.
+    "JUST_DATA..NUMERIC_TEST",
 )
 _VOLATILE_SCHEDULER_SNAPSHOTS = (
     "SYSTEM.ADMIN._V_SCHED_SN_LATEST",

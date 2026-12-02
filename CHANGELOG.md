@@ -2,6 +2,39 @@
 
 All notable changes to `nzpy_extended` are documented in this file.
 
+## Unreleased
+
+### Added
+
+- `docs/pyodbc_migration.md`: a migration guide for code moving from `pyodbc`
+  and the vendor `NetezzaSQL` ODBC driver, covering the connection call, type
+  mapping, transactions, encoding, TLS, column metadata, errors, bulk loading,
+  and a step-by-step checklist.
+- `tests/pyodbc_reference.py`: a pyodbc reference adapter that presents the
+  same surface as the Node reference bridge.
+- `tests/test_pyodbc_comparison.py`: differential tests that run identical SQL
+  through pyodbc and `nzpy_extended` on a live appliance. They assert both the
+  values the drivers agree on and the documented ODBC defects (BIGINT clamping
+  to 32 bits, unreadable `DATE`/`TIME`, unsupported `INTERVAL`, `BYTEA` decoded
+  as text). Skipped when `pyodbc` or the ODBC driver is absent.
+- `examples/22_pyodbc_migration.py`: side-by-side runnable comparison.
+- `odbc` optional dependency extra (`pyodbc>=5`) for the comparison tests.
+
+### Fixed
+
+- Binary `TIMETZ` decoding dropped the offset entirely when the stored zone was
+  zero, so `'12:34:56+00'::TIMETZ` read back as `'12:34:56'`. A stored zero is
+  the canonical `+00`: Netezza normalises `-00` to `+00`
+  (`'12:34:56-00'::TIMETZ = '12:34:56+00'::TIMETZ` is true). Non-zero offsets
+  were already correct.
+- The Node reference bridge is now read as UTF-8 regardless of the platform
+  ANSI code page. On Windows the child's stdout was decoded with `cp1250`,
+  which corrupted non-ASCII values and made 13 existing parity tests fail.
+- `tests/test_odbc_comparison_node.py` skips the Node corpus's `NUMERIC_TEST`
+  fixture when it is absent. The former `TIMETZ` skip is gone: the JustyBase
+  Node driver reversed the offset sign, which was fixed upstream, and the
+  comparison now passes without a workaround.
+
 ## 0.9.3 - 2026-11-11
 
 ### Added

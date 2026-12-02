@@ -782,18 +782,23 @@ def EncodeTimeOnly(tm: list[int], fusec: int, timetz_zone: int) -> str:
         result = "{0:02d}:{1:02d}:{2:02d}"
         result = result.format(tm[0], tm[1], tm[2])
 
-    if timetz_zone != 0:
-        display_zone = -timetz_zone
-        tz_hour = _abs(display_zone) // 3600
-        tz_min = (_abs(display_zone) % 3600) // 60
-        sign = '+' if display_zone > 0 else '-'
+    # TIMETZ always renders an offset. The wire stores the zone as seconds
+    # *west* of UTC, so the displayed sign is the opposite of the stored one.
+    # A stored zero is the canonical `+00`: Netezza normalises `-00` to `+00`
+    # (`'12:34:56-00'::TIMETZ = '12:34:56+00'::TIMETZ` is true), so there is no
+    # minus-zero to preserve. Omitting the offset for a zero zone used to drop
+    # it entirely, which made `+00` round-trip as a TIMETZ without a zone.
+    display_zone = -timetz_zone
+    tz_hour = _abs(display_zone) // 3600
+    tz_min = (_abs(display_zone) % 3600) // 60
+    sign = '-' if display_zone < 0 else '+'
 
-        if tz_min != 0:
-            str_tz = "{0}{1:02d}:{2:02d}"
-            result = result + str_tz.format(sign, tz_hour, tz_min)
-        else:
-            str_tz = "{0}{1:02d}"
-            result = result + str_tz.format(sign, tz_hour)
+    if tz_min != 0:
+        str_tz = "{0}{1:02d}:{2:02d}"
+        result = result + str_tz.format(sign, tz_hour, tz_min)
+    else:
+        str_tz = "{0}{1:02d}"
+        result = result + str_tz.format(sign, tz_hour)
 
     return result
 

@@ -164,6 +164,7 @@ validation, streaming behavior, and error handling.
 |---|---|
 | [Async API](docs/async_api.md) | Async connection, cursor, SSL, and API limitations |
 | [Sync API](docs/sync_api.md) | Synchronous DB-API connection and cursor reference |
+| [Migrating from pyodbc](docs/pyodbc_migration.md) | Drop-in migration guide: type mapping, connection strings, transactions, and known ODBC defects |
 | [PEP 249 compliance](docs/pep249_compliance.md) | Supported behavior and known deviations |
 | [Connection pools](docs/pool.md) | Pool types, configuration, and lifecycle |
 | [Timeouts and cancellation](docs/timeout_and_cancel.md) | Timeout scopes, cancellation, and session behavior |
@@ -236,6 +237,22 @@ pytest tests -m full -v
 Do not run live tests against a production database. See
 [`CONTRIBUTING.md`](CONTRIBUTING.md) for the development workflow and Rust
 checks.
+
+### Comparing against pyodbc
+
+If the `NetezzaSQL` ODBC driver is installed, the differential suite compares
+query results from `pyodbc` and `nzpy_extended` on the same live database:
+
+```shell
+python -m pip install -e ".[test,odbc]"
+pytest tests/test_pyodbc_comparison.py -v -m full
+```
+
+It pins both the values the drivers agree on and the known ODBC defects
+(BIGINT clamping, unreadable `DATE`/`TIME`, unsupported `INTERVAL`, `BYTEA` as
+text). Tests skip when `pyodbc` or the ODBC driver is absent. The behavior
+behind them is documented in
+[Migrating from pyodbc](docs/pyodbc_migration.md).
 
 ## Upgrading
 

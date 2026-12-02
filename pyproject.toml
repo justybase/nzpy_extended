@@ -47,6 +47,12 @@ test = [
     "pytest-cov",
     "psutil",
 ]
+# Differential comparison against the vendor ODBC stack. Requires the
+# proprietary Netezza ODBC driver ("NetezzaSQL") to be installed on the host;
+# without it the comparison tests skip. See docs/pyodbc_migration.md.
+odbc = [
+    "pyodbc>=5",
+]
 lint = [
     "mypy>=1.13",
     "pyright>=1.1",
@@ -71,6 +77,12 @@ ignore_errors = true
 [[tool.mypy.overrides]]
 module = "nzpy_extended.csv_import"
 disallow_untyped_defs = false
+
+# pyodbc is an optional development dependency (extra: odbc). It has no type
+# stubs; the adapter wraps it behind a small typed surface.
+[[tool.mypy.overrides]]
+module = "pyodbc"
+ignore_missing_imports = true
 
 [tool.pyright]
 pythonVersion = "3.11"
