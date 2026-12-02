@@ -115,7 +115,7 @@ Profiles:
 | Full | `pytest tests/ -m full -v` |
 | Unit only | `pytest tests/ -m unit -v` |
 | Benchmark | `pytest tests/ -m benchmark -v` |
-| JustyBase marathon | `pytest tests/test_odbc_comparison_node.py -m reference_node -v` |
+| JustyBase marathon | `pytest tests/test_reference_comparison_node.py -m reference_node -v` |
 
 Run the complete suite locally:
 

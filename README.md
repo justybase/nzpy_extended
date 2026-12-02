@@ -191,7 +191,9 @@ see [Large-read benchmark](docs/large_read_benchmark.md). Its headline: the
 appliance finished its whole share of a 400 000-row scan and sort in ~20 ms,
 so 97–99 % of the time was client-side, and the default native build
 completed the read about **2.1× faster than pyodbc** while using **2.5× less
-CPU per row**.
+CPU per row**. The one shape where pyodbc still leads is a single narrow
+integer column, by about 1.3×; the page documents why that case was
+investigated and deliberately left alone.
 
 To deliberately use the pure-Python decoder:
 

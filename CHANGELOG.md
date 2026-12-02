@@ -4,6 +4,30 @@ All notable changes to `nzpy_extended` are documented in this file.
 
 ## Unreleased
 
+### Changed
+
+- `tests/test_memory_leak.py` no longer carries the `full` and `smoke` markers,
+  only `observe`. Because it also sets `timeout(600)`, having it in `full` made
+  the documented `pytest tests -m full` command time out. The tests are still
+  selected by `-m observe` or by an explicit file path.
+- Renamed the Node-reference differential tests so they stop claiming to use
+  ODBC, which they never did: `test_odbc_comparison*.py` →
+  `test_reference_comparison*.py`, `odbc_queries_node.py` →
+  `reference_queries_node.py`, `test_odbc_parity_extended.py` →
+  `test_reference_parity_extended.py`. The genuine ODBC comparison stays in
+  `test_pyodbc_comparison.py`.
+
+### Documented
+
+- `docs/pyodbc_migration.md`: the ODBC `BIGINT` truncation has no client-side
+  workaround. `setinputsizes` with `SQL_BIGINT`, `SQL_INTEGER` or
+  `SQL_VARCHAR` all still return `2147483647`, and `description` misleadingly
+  reports `int` with `internal_size=19`. Only a `CAST` to text fixes it.
+- `docs/large_read_benchmark.md`: corrected the single-column figure to a warm,
+  interleaved measurement (**≈1.3×**, not 2×) and recorded why that case was
+  investigated and left unchanged: batching already carries 99.99 % of rows,
+  tuples would save 0.3 %, and the remainder is inherent per-value work.
+
 ### Added
 
 - `docs/pyodbc_migration.md`: a migration guide for code moving from `pyodbc`
@@ -39,7 +63,7 @@ All notable changes to `nzpy_extended` are documented in this file.
 - The Node reference bridge is now read as UTF-8 regardless of the platform
   ANSI code page. On Windows the child's stdout was decoded with `cp1250`,
   which corrupted non-ASCII values and made 13 existing parity tests fail.
-- `tests/test_odbc_comparison_node.py` skips the Node corpus's `NUMERIC_TEST`
+- `tests/test_reference_comparison_node.py` skips the Node corpus's `NUMERIC_TEST`
   fixture when it is absent. The former `TIMETZ` skip is gone: the JustyBase
   Node driver reversed the offset sign, which was fixed upstream, and the
   comparison now passes without a workaround.

@@ -204,13 +204,53 @@ cost is small enough to be irrelevant at 400k rows and is paid by every driver.
 | 6 columns | 1.574 | **0.732** | 5.671 | 0.672 | 5.741 |
 | 9 columns | 2.196 | **0.965** | 8.183 | 1.046 | 7.727 |
 
-Two honest observations:
+**pyodbc wins the single-`BIGINT` case**, and the crossover is between one and
+four columns. From four columns upwards native wins by 1.9–2.3×, and the gap
+grows with width because per-cell cost is what differs.
 
-1. **pyodbc wins the single-`BIGINT` case** (0.153 s vs 0.234 s). One integer
-   per row is cheap for ODBC and our per-row list allocation costs more than it
-   saves. The crossover is between one and four columns.
-2. From four columns upwards native wins by 1.9–2.3×, and the gap grows with
-   width because the per-cell cost is what differs.
+### How large is the single-column gap really?
+
+The `0.153 s` above is a cold measurement. Repeating it interleaved — alternating
+drivers on a warm connection, 11 pairs, median of the per-pair difference — the
+gap is much smaller:
+
+| Scenario | `pyodbc` | `sync-rust` | Ratio | Median pair difference |
+|---|---|---|---|---|
+| 1 column, warm | 0.176 s | 0.227 s | **1.29×** | +0.051 s |
+| 9 columns, warm | 2.170 s | 0.955 s | **0.44×** | −1.213 s |
+
+So the honest figure is **~1.3× slower on one narrow integer column**, not 2×.
+The earlier number came from comparing a cold run against a warm one.
+
+### Can the single-column case be fixed without changing correctness?
+
+Investigated and **no** — not without harming something else. The findings:
+
+1. **It is not the Python↔Rust boundary.** The batched decode path already
+   carries 99.99 % of rows (10 000 per `batch()` call; only 40 of 400 000 rows
+   take the per-row path). A direct microbenchmark puts one native `.row()`
+   call at 0.110 µs, and batching is *slower* per row (0.367 µs) because it
+   also copies the result list. There is no per-row call overhead to remove.
+2. **It is not the row container.** Building 400 000 `[int]` rows costs
+   0.063 µs/row against 0.055 µs/row for `(int,)`. Switching rows to tuples
+   would save 0.008 µs/row — about 0.3 % of the gap — and would break the
+   documented `list` contract, so it is not worth it.
+3. **Connected versus reused matters more than the decoder.** Connecting inside
+   the timed region costs pyodbc 0.030 s and nzpy 0.013 s. On a reused
+   connection the one-column gap widens to 1.43×; measured with a fresh
+   connection per run it narrows. The driver is not the only variable.
+
+The remaining difference is the per-value decode itself: pyodbc's C layer
+produces one small integer per column with no Python object beyond the `int`,
+while ours goes through the DBOS field loop and the frame bookkeeping. At nine
+columns that cost is amortised against far more per-cell work where we win;
+at one column there is nothing to amortise.
+
+**Conclusion: leave it.** The case is 1.3× at worst, it is the narrowest
+possible read, and attempting to optimise it (tuples, a special-cased
+single-column path) would trade a documented contract or code complexity for
+well under a percentage point. The engineering time is better spent where we
+already lead by 2.3×.
 
 ## 9. CPU and memory
 
@@ -290,7 +330,10 @@ On a large read from a live appliance:
    unchanged. The advantage therefore grows with column count and is 2.3× at
    nine columns.
 4. **Honest limits.** pyodbc is faster for a single narrow integer column
-   (0.15 s vs 0.23 s); the crossover is around four columns. On a link slow
+   (≈1.3× on a warm connection, 0.176 s vs 0.227 s); the crossover is around
+   four columns. Investigating that case found no fixable inefficiency —
+   batching already carries 99.99 % of rows, rows-as-tuples would save 0.3 %,
+   and the gap is inherent per-value work, so it was left alone. On a link slow
    enough to saturate (a WAN at ~100 Mbit/s), transfer dominates and all
    drivers converge. And the pure-Python fallback is 8–13× *slower* than
    native, so the gain described here is the gain of the default build — keep

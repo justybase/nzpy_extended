@@ -174,9 +174,25 @@ cur.fetchone()[0]        # 9223372036854775807
 Measured boundaries: `2147483647` passes, `2147483648` reads back as
 `2147483647`, and `-9223372036854775808` reads back as `-2147483648`.
 
-If your existing code casts BIGINT columns to `VARCHAR` to work around this
-(a common fix), **remove those casts** after migrating. They are no longer
-needed and they cost you a real integer type.
+**There is no client-side fix inside pyodbc.** Tested against
+`NetezzaSQL 11.2.3.3` with pyodbc 5.5.0:
+
+| Attempt | Result |
+|---|---|
+| `cursor.setinputsizes([SQL_BIGINT])` | still `2147483647` |
+| `cursor.setinputsizes([SQL_INTEGER])` | still `2147483647` |
+| `cursor.setinputsizes([SQL_VARCHAR])` | still `2147483647` |
+| `cursor.description` | claims `int`, `internal_size=19` — misleading |
+| `CAST(col AS VARCHAR(30))` then `int()` | correct, but pays a text conversion on every row |
+
+The truncation happens inside the vendor driver's `SQLGetData`, below anything
+pyodbc exposes. So on pyodbc you are left with two options: cast every `BIGINT`
+column to text in SQL and convert in Python (slow, and loses the integer type
+for downstream tooling), or move off pyodbc.
+
+If your existing code casts BIGINT columns to `VARCHAR` to work around this,
+**remove those casts** after migrating. They are no longer needed and they cost
+you a real integer type.
 
 Likewise, code that casts `DATE`/`TIME` to `VARCHAR` to avoid the ODBC
 `DataError` can drop the cast: you now get real `datetime.date` and

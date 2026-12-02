@@ -3,8 +3,8 @@
 import pytest
 
 from reference_driver import ReferenceConnection, compare_reference_rows
-from test_odbc_comparison import _nzpy_conn
-from odbc_queries_node import QUERIES_NODE
+from test_reference_comparison import _nzpy_conn
+from reference_queries_node import QUERIES_NODE
 
 pytestmark = [pytest.mark.full, pytest.mark.reference_node]
 
