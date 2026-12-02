@@ -2,6 +2,38 @@
 
 All notable changes to `nzpy_extended` are documented in this file.
 
+## 0.9.5 - 2026-12-02
+
+### Fixed
+
+- `char_varchar_encoding` now defaults to `latin9` instead of `latin`. Python
+  resolves `latin` to ISO-8859-1, but Netezza's non-Unicode database charset is
+  LATIN9 (ISO-8859-15). The codecs differ in eight positions and neither raises
+  on the other's bytes, so those characters came back silently wrong: `€` read
+  as `¤`, `Š` as `¦`, `š` as `¨`, `Ž` as `´`, `ž` as `¸`, `Œ` as `¼`, `œ` as
+  `½`, `Ÿ` as `¾`. Verified on an appliance whose `_V_DATABASE.DB_CHARSET` is
+  `LATIN9`: the stored byte for `€` is `0xA4`, and pyodbc returns `'€'` with
+  its default connection string while `nzpy_extended` returned `'¤'`. ASCII and
+  the rest of Latin-1 decode identically under both codecs, so text in that
+  range is unaffected. Passing `char_varchar_encoding="latin"` explicitly still
+  selects ISO-8859-1.
+- `_text_codec` no longer folds `iso8859-15` into the generic codec path, so the
+  native decoder keeps the `iso8859-15` classification for LATIN9 text.
+
+### Documented
+
+- `docs/pyodbc_migration.md`: replaced the "set `char_varchar_encoding="utf8"`
+  against a UTF-8 database" advice, which did not describe the shipped default.
+  The section now records the LATIN9/ISO-8859-1 difference, the measured byte
+  values, and that a LATIN9 `VARCHAR` silently substitutes `?` for text outside
+  Latin-9 (Polish, Cyrillic, CJK, emoji) while `NVARCHAR` stores it.
+
+### Added
+
+- `tests/test_text_codec_unit.py`: pins all eight LATIN9-only characters through
+  both decoders, keeps explicit `"latin"` meaning ISO-8859-1, and asserts that
+  the public `connect()` defaults are `latin9`.
+
 ## 0.9.4 - 2026-12-02
 
 ### Changed

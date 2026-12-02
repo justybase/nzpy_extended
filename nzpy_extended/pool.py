@@ -36,7 +36,7 @@ _CONNECT_DEFAULTS: dict[str, Any] = {
     'datestyle': 'ISO',
     'logLevel': None,
     'tcp_keepalive': True,
-    'char_varchar_encoding': 'latin',
+    'char_varchar_encoding': 'latin9',
     'client_encoding': 'utf8',
 }
 

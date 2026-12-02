@@ -4,6 +4,12 @@ The native decoder decodes ASCII and ISO-8859-1 without the codec machinery, and
 the pure-Python decoder maps ``latin`` to ``latin-1``. Both are only valid because
 of the codec properties checked here, so the tests pin those properties and then
 compare the two decoders outcome by outcome.
+
+The default ``char_varchar_encoding`` is ``latin9``, not ``latin``: Netezza's
+non-Unicode database charset is LATIN9, and the two codecs differ in the eight
+positions that LATIN9 exists to cover. ``test_default_decodes_latin9_only_chars``
+pins that, because decoding those bytes as LATIN1 does not fail - it silently
+returns a different character.
 """
 
 from __future__ import annotations
@@ -56,6 +62,13 @@ def test_latin_aliases_map_to_the_fast_name(name: str) -> None:
     assert _text_codec(name) == "latin-1"
 
 
+def test_latin9_maps_to_iso8859_15() -> None:
+    # 'latin9' must not collapse to latin-1: the codecs disagree on eight bytes.
+    assert codecs.lookup("latin9").name == "iso8859-15"
+    assert _text_codec("latin9") == "iso8859-15"
+    assert _text_codec("iso8859-15") == "iso8859-15"
+
+
 def test_latin_alias_decodes_every_byte_like_the_original() -> None:
     data = bytes(range(256))
     assert str(data, _text_codec("latin")) == str(data, "latin")
@@ -103,3 +116,54 @@ def test_native_text_outcome_matches_the_reference(encoding: str, ftype: int, te
     want = _outcome(payload, desc, encoding, use_native=False)
     got = _outcome(payload, desc, encoding, use_native=True)
     assert got == want
+
+
+# Bytes where LATIN9 and LATIN1 disagree. Netezza's non-Unicode charset is
+# LATIN9, so a LATIN1 default silently returns the wrong character.
+LATIN9_ONLY = {
+    0xA4: "\u20ac",  # €
+    0xA6: "\u0160",  # Š
+    0xA8: "\u0161",  # š
+    0xB4: "\u017d",  # Ž
+    0xB8: "\u017e",  # ž
+    0xBC: "\u0152",  # Œ
+    0xBD: "\u0153",  # œ
+    0xBE: "\u0178",  # Ÿ
+}
+
+
+@pytest.mark.parametrize("byte,expected", sorted(LATIN9_ONLY.items()))
+def test_default_codec_decodes_latin9_only_chars(byte: int, expected: str) -> None:
+    """A LATIN9 byte must decode to its LATIN9 character on both paths.
+
+    Neither codec raises here: 0xA4 is '\u00a4' in LATIN1 and '\u20ac' in LATIN9.
+    That is why the default has to be named correctly rather than merely
+    plausibly, and why pyodbc - which returns '\u20ac' - is the reference.
+    """
+    payload, desc = build_row(
+        [_field(P.NzTypeVarChar, bytes([byte]))], 0, random.Random(0)
+    )
+    want = ["ok", [["str", expected]]]
+    assert _outcome(payload, desc, "latin9", use_native=False) == want
+    if _native._HAVE_NATIVE:
+        assert _outcome(payload, desc, "latin9", use_native=True) == want
+
+
+def test_latin1_name_is_kept_for_people_who_ask_for_it() -> None:
+    """Explicit 'latin' still means LATIN1: only the default changed."""
+    payload, desc = build_row(
+        [_field(P.NzTypeVarChar, b"\xa4")], 0, random.Random(0)
+    )
+    assert _outcome(payload, desc, "latin", use_native=False) == ["ok", [["str", "\u00a4"]]]
+    assert _outcome(payload, desc, "latin9", use_native=False) == ["ok", [["str", "\u20ac"]]]
+
+
+def test_connect_default_is_latin9() -> None:
+    """The public connect() default must be the LATIN9 name, not 'latin'."""
+    import inspect
+
+    import nzpy_extended as nza
+    import nzpy_extended.sync as nzs
+
+    assert inspect.signature(nza.connect).parameters["char_varchar_encoding"].default == "latin9"
+    assert inspect.signature(nzs.connect).parameters["char_varchar_encoding"].default == "latin9"

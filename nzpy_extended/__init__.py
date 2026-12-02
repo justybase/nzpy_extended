@@ -54,7 +54,7 @@ async def connect(
     datestyle: str = 'ISO',
     logLevel: int | None = None,
     tcp_keepalive: bool = True,
-    char_varchar_encoding: str = 'latin',
+    char_varchar_encoding: str = 'latin9',
     client_encoding: str = 'utf8',
     logOptions: LogOptions = LogOptions.Inherit,
     pgOptions: str | None = None,

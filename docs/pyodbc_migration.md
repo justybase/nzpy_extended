@@ -93,7 +93,7 @@ print(cur.fetchone()[0])
 | `SSLMode` | `ssl={"ssl_allow_fallback": ...}` | See [TLS](#7-tls-and-securitylevel) |
 | `QueryTimeout` | `timeout` (on connection or cursor) | Seconds, per statement |
 | `LoginTimeout` | `connect_timeout` | Seconds, TCP connect + handshake |
-| `CharVarcharEncoding` | `char_varchar_encoding` | `"latin"` (default) or `"utf8"`; see [encoding](#6-text-encoding-and-unicode) |
+| `CharVarcharEncoding` | `char_varchar_encoding` | `"latin9"` (default, matches a LATIN9 database) or `"utf8"`; see [encoding](#6-text-encoding-and-unicode) |
 | `ApplicationName` | `application_name` | |
 | `ClientType` | — | Not exposed; Guardium clients should keep using pyodbc |
 
@@ -272,19 +272,59 @@ pyodbc's `CharVarcharEncoding` maps to `char_varchar_encoding`:
 
 | Scenario | Setting |
 |---|---|
-| Database `client_encoding` is UTF-8 (the common case) | `char_varchar_encoding="utf8"` |
-| Latin-1 database | leave the default `"latin"` |
+| Database `DB_CHARSET` is `LATIN9` (the Netezza default) | `char_varchar_encoding="latin9"` — **this is the default** |
+| Database `DB_CHARSET` is `UTF8` | `char_varchar_encoding="utf8"` |
 
 ```python
-conn = nzpy.connect(..., char_varchar_encoding="utf8")
+conn = nzpy.connect(..., char_varchar_encoding="latin9")   # the default
 ```
+
+> **Changed in 0.9.5.** The default used to be `"latin"`, which Python resolves
+> to ISO-8859-1, while Netezza's LATIN9 database charset is ISO-8859-15. The two
+> codecs differ in eight positions and neither raises on the other's bytes, so
+> those characters were returned wrong instead of failing:
+>
+> | Stored byte | LATIN9 (correct) | ISO-8859-1 (was returned) |
+> |---|---|---|
+> | `0xA4` | `€` | `¤` |
+> | `0xA6` | `Š` | `¦` |
+> | `0xA8` | `š` | `¨` |
+> | `0xB4` | `Ž` | `´` |
+> | `0xB8` | `ž` | `¸` |
+> | `0xBC` | `Œ` | `¼` |
+> | `0xBD` | `œ` | `½` |
+> | `0xBE` | `Ÿ` | `¾` |
+>
+> Measured on an appliance whose `_V_DATABASE.DB_CHARSET` is `LATIN9`: `ASCII(v)`
+> of a stored `€` is `164`, i.e. `0xA4`, and pyodbc returns `'€'` with its
+> default connection string. Before the fix `nzpy_extended` returned `'¤'`.
+> ASCII and the rest of Latin-1 decode identically under both codecs, so the
+> change is invisible for that text.
 
 `NVARCHAR` / `NCHAR` were already Unicode in both drivers and are decoded with
 the connection's `client_encoding`, so no change is required for those.
 
+### What a `LATIN9` database cannot store
+
+`VARCHAR` on a `LATIN9` database can hold only Latin-9 characters. Text outside
+it (Polish `ą`/`ł`, Cyrillic, Greek, CJK, emoji) is **not rejected**: the server
+substitutes `?` and the row is inserted successfully. Measured:
+
+| Text | `VARCHAR` | `NVARCHAR` |
+|---|---|---|
+| `Süßes Café` (Latin-1) | stored | stored |
+| `Zażółć gęślą jaźń` (Latin-2) | `Za?ó?? g??l? ja??` | stored |
+| `€ 100` (Latin-9) | stored | stored |
+| `Привет`, `中文`, `ok 👍` | `?`-substituted | stored |
+
+Use `NVARCHAR`/`NCHAR` for any text that is not guaranteed to be Latin-9. This
+is a property of the database charset, not of the driver: raising
+`char_varchar_encoding` to `utf8` does not change it, because the loss happens
+when the server casts into a `VARCHAR` column.
+
 > Measured: with the default `latin` setting against a UTF-8 database, plain
 > `VARCHAR` containing Polish text (`Zażółć gęślą jaźń`) comes back mangled
-> (`Za?ó?? g??l? ja??`) — **exactly the same way pyodbc mangles it** with its
+> (`Za?ó?? g??l? ja??`) - **exactly the same way pyodbc mangles it** with its
 > default. If your data contains non-ASCII text, set the encoding explicitly
 > and verify with a round-trip test.
 
@@ -434,7 +474,7 @@ If you are not migrating to async, ignore this section and use
 
 1. [ ] `pip install nzpy_extended`; drop `pyodbc` and the ODBC driver requirement.
 2. [ ] Replace the connection string with `nzpy.connect(...)` keyword arguments.
-3. [ ] Set `char_varchar_encoding` to match the database if you store non-ASCII text in `VARCHAR`.
+3. [ ] Set `char_varchar_encoding` to match the database if you store non-ASCII text in `VARCHAR`. The default `latin9` matches a LATIN9 database; use `utf8` for a UTF-8 one.
 4. [ ] Decide the transaction model: keep `autocommit=True`, or wrap writes in `conn.transaction()`.
 5. [ ] **Remove** `CAST(bigint_col AS VARCHAR)` workarounds.
 6. [ ] **Remove** `CAST(date_col AS VARCHAR)` / `CAST(time_col AS VARCHAR)` workarounds.

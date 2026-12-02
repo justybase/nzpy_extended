@@ -167,12 +167,23 @@ def _text_codec(name: str) -> str:
     ``latin`` and ``latin-1`` are the same codec, but CPython decodes ``latin-1``
     on a fast path and ``latin`` through the general codec lookup (about 6x
     slower). Unknown names are returned unchanged so the caller raises as before.
+
+    ``latin9`` is returned as ``iso8859-15``. Netezza's non-Unicode database
+    charset is LATIN9, not LATIN1: the two codecs differ in eight positions and
+    those are exactly the characters a LATIN9 database can store but LATIN1
+    cannot (``€``, ``Š``, ``š``, ``Ž``, ``ž``, ``Œ``, ``œ``, ``Ÿ``). Decoding a
+    LATIN9 byte as LATIN1 returns a different character instead of failing, so
+    the name has to be right, not merely plausible.
     """
     try:
         canonical = codecs.lookup(name).name
     except LookupError:
         return name
-    return "latin-1" if canonical == "iso8859-1" else name
+    if canonical == "iso8859-1":
+        return "latin-1"
+    if canonical == "iso8859-15":
+        return "iso8859-15"
+    return name
 
 
 class DbosParser:
