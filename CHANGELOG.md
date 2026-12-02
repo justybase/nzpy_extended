@@ -2,7 +2,7 @@
 
 All notable changes to `nzpy_extended` are documented in this file.
 
-## Unreleased
+## 0.9.4 - 2026-12-02
 
 ### Changed
 
@@ -52,6 +52,9 @@ All notable changes to `nzpy_extended` are documented in this file.
 - `tests/benchmarks/`: the harnesses behind that page
   (`bench_large_read.py`, `bench_server_vs_client.py`,
   `bench_network_or_cpu.py`).
+- `examples/11_mis_dashboard/`: drillable hierarchy and product-matrix views,
+  Excel-style Flat layout filters, per-column tools, saved layout sharing, and
+  unified CSV/XLSX/PDF exports. Example application only; no driver API change.
 
 ### Fixed
 
