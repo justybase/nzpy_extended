@@ -152,7 +152,7 @@ recalculated from the loaded children.
 `parent` is required for `subgroup` (a group code) and `product` (a subgroup
 code). The response envelope matches the organization drill: `level`, `parent`,
 `columns`, `groups`, `rows`, `total`, `period`, `comparison`, `freshness` and
-`reporting_context`.
+`reporting_context`, plus `default_expansion` (disabled at product-group roots).
 
 `GET /api/product-drill/tree?from=&to=&as_of=&attribution=`
 
@@ -171,6 +171,13 @@ a `total` cell keyed `total`; the matrix never emits a foreign organization row.
 
 The matrix tree endpoint (`GET /api/product-drill/matrix/tree`) returns the same
 contract for every organization level and also carries the root `rows`.
+
+The matrix level response also carries `default_expansion`, resolved exactly as
+in the organization drill: `REGIONAL_DIRECTOR`/`AREA_MANAGER` users with a
+region get `{"enabled": true, "level": "region", "codes": ["<region code>"],
+"reason": "region_scope"}` on the region root; every other level, role or
+scope gets `enabled: false`. The cache key includes the role/region component
+because the policy is embedded before caching.
 
 `GET /api/product-drill/export/xlsb?layout=report|simple` and
 `GET /api/product-drill/matrix/export/xlsb?detail=group|subgroup&layout=report|simple`
