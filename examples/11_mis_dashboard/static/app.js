@@ -2618,7 +2618,9 @@ function setDrillFilterContext(row, col) {
   const blank = raw === null || raw === undefined || raw === "";
   drillMenuCell = {
     column,
-    display: blank ? "" : String(formatDrillValue(raw, column.fmt) ?? ""),
+    display: blank ? "" : String(column?.custom
+      ? formatDrillCustomValue(raw, column)
+      : formatDrillValue(raw, column.fmt) ?? ""),
     blank,
   };
 }

@@ -239,11 +239,15 @@ function pvSetFilterContext(row, col) {
     pvMenuCell = null;
     return;
   }
-  const raw = item.cells?.[column.key];
+  const raw = column.custom
+    ? pvCustomValue(view, column, item.cells)
+    : item.cells?.[column.key];
   const blank = raw === null || raw === undefined || raw === "";
   pvMenuCell = {
     column,
-    display: blank ? "" : String(formatDrillValue(raw, column.fmt) ?? ""),
+    display: blank ? "" : String(column.custom
+      ? formatCustomColumnValue(raw, column)
+      : formatDrillValue(raw, column.fmt) ?? ""),
     blank,
   };
 }
