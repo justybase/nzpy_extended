@@ -650,8 +650,12 @@ class ReportService:
 
         scope = user.code if user and not user.has_full_scope else "full"
         snapshot_id = self._snapshot_id()
+        # The matrix payload embeds a per-user expansion policy, so a shared
+        # full-scope cache entry must still be keyed by role and region.
+        expansion_scope = (user.role, user.region_id) if user else None
         key = ("product-matrix", PRODUCT_CACHE_VERSION, snapshot_id, scope,
-               level, parent or "", detail, from_, to, as_of, attribution)
+               level, parent or "", detail, from_, to, as_of, attribution,
+               expansion_scope)
         cached = self._cache.get(key)
         if cached is not None:
             return cached
