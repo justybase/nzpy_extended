@@ -2964,8 +2964,10 @@ async function loadHierarchyDrillPage() {
       </div>
       <button class="btn small flat-panel-toggle" id="drill-panel" type="button"
         aria-pressed="false" hidden>Panel</button>
-      <button class="btn small" id="drill-expand" type="button">Expand all</button>
-      <button class="btn small" id="drill-collapse" type="button">Collapse all</button>
+      <button class="btn small" id="drill-expand" type="button"
+        data-role="expand">Expand all</button>
+      <button class="btn small" id="drill-collapse" type="button"
+        data-role="collapse">Collapse all</button>
     </div>
     <form class="drill-column-form" id="drill-column-form"
       aria-label="Add a custom column" hidden>
@@ -3783,7 +3785,7 @@ function renderDrillFlatTable(host, root, columns, scrollTop, scrollLeft) {
 
   const colgroup = document.createElement("colgroup");
   const gutter = document.createElement("col");
-  gutter.style.width = "42px";
+  gutter.style.width = `${FLAT_GUTTER}px`;
   colgroup.appendChild(gutter);
   const widths = columns.map((column) => drillFlatColumns.widthFor(
     column, drillColumnWidth(column)));
@@ -3831,6 +3833,7 @@ function renderDrillFlatTable(host, root, columns, scrollTop, scrollLeft) {
   colRow.appendChild(gutterHead);
   columns.forEach((column, index) => {
     const th = buildDrillHeaderCell(column);
+    if (flatZoneStart(index)) th.classList.add("flat-zone-start");
     flatDecorateFrozen(th, index, offsets, 7);
     colRow.appendChild(th);
   });
@@ -3913,6 +3916,7 @@ function buildDrillFlatRow(item, rowIndex, columns, offsets = []) {
   columns.forEach((column, columnIndex) => {
     const td = buildDrillCell(column, item.cells,
       item.total ? null : item, columnIndex);
+    if (flatZoneStart(columnIndex)) td.classList.add("flat-zone-start");
     flatDecorateFrozen(td, columnIndex, offsets, 3);
     tr.appendChild(td);
   });

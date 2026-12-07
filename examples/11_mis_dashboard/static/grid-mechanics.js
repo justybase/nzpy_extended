@@ -19,6 +19,9 @@
 const FLAT_ROW_HEIGHT = 21;
 const FLAT_HEADER_HEIGHT = 38;
 const FLAT_OVERSCAN = 10;
+// Row-number gutter. Keep in sync with --flat-gutter in style.css: the
+// colgroup, the frozen offsets and the sticky header all start after it.
+const FLAT_GUTTER = 42;
 
 function flatMeasureHeader(thead, fallback = FLAT_HEADER_HEIGHT) {
   if (!thead) return fallback;
@@ -173,11 +176,11 @@ function flatSortRows(rows, sorts, valueOf) {
 
 /* Frozen columns are positioned at runtime: the stylesheet cannot know the
  * width of each column, and a saved layout may freeze any prefix. Offsets
- * start after the 42px row-number gutter and accumulate visible widths. The
+ * start after the row-number gutter and accumulate visible widths. The
  * classes only carry the sticky background/shadow contract; `left` and
  * `z-index` are inline because they depend on the current widths.
  */
-function flatFreezeOffsets(columns, count, widthOf, gutter = 42) {
+function flatFreezeOffsets(columns, count, widthOf, gutter = FLAT_GUTTER) {
   const list = Array.isArray(columns) ? columns : [];
   const limit = Math.max(0, Math.min(Number(count) || 0, list.length));
   const offsets = [];
@@ -196,6 +199,14 @@ function flatDecorateFrozen(element, index, offsets, zIndex) {
   element.style.left = `${Math.round(offsets[index])}px`;
   element.style.zIndex = String(zIndex);
   return true;
+}
+
+// Reading groups of four visible columns, counted from the data (not the
+// gutter). The stronger rule lands after the third column, which is where the
+// dense sheet has always broken the measure block from the period columns.
+// Renderers mark the cell, so hiding or dragging a column moves the rule.
+function flatZoneStart(columnIndex) {
+  return columnIndex >= 0 && columnIndex % 4 === 2;
 }
 
 /* Date Filter presets, expressed as the same inclusive ISO range a user could

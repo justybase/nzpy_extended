@@ -63,6 +63,12 @@
   --ring: 0 0 0 3px rgba(15, 124, 140, .35);
   --transition: .16s ease;
 
+  /* Excel-style grid geometry. Shared with grid-mechanics.js (FLAT_GUTTER):
+     the row-number gutter is a fixed column, and the header leaves room for
+     the drag grip, funnel and ⋮ menu. */
+  --flat-gutter: 42px;
+  --flat-head-tools: 43px;
+
   --chart-grid: #e9eef3;
   --chart-tick: #77899a;
   --chart-legend: #61788a;
@@ -800,9 +806,11 @@ table.grid tr.drillable td:first-child::after { content: "›"; margin-left: 6px
   background: var(--accent-2); border-color: var(--accent-2);
 }
 /* Keep these two button widths stable: "Expanding…" must not push the
-   neighbouring controls, and Flat keeps the buttons mounted but disabled. */
-.drill-toolbar #drill-expand,
-.drill-toolbar #drill-collapse { min-width: 76px; }
+   neighbouring controls, and Flat keeps the buttons mounted but disabled.
+   The role attribute is shared by every report, so a new toolbar does not
+   need another id-specific rule. */
+.drill-toolbar [data-role="expand"],
+.drill-toolbar [data-role="collapse"] { min-width: 76px; }
 .density-switch {
   display: inline-flex; border: 1px solid var(--border-strong); border-radius: 1px;
   overflow: hidden; background: var(--panel);
@@ -896,10 +904,6 @@ table.grid tr.drillable td:first-child::after { content: "›"; margin-left: 6px
 .product-grid tbody td .drill-chevron { cursor: pointer; }
 .product-grid .dgrid-name.is-expandable { cursor: cell; }
 .product-matrix-grid tbody td:nth-child(n+4) { border-left: 1px solid var(--border); }
-.product-report #product-drill-expand,
-.product-report #product-drill-collapse,
-.product-report #product-matrix-expand,
-.product-report #product-matrix-collapse { min-width: 76px; }
 .drill-name { white-space: nowrap; }
 .drill-chevron {
   display: inline-grid; place-items: center; width: 12px; height: 12px;
@@ -1841,7 +1845,8 @@ table.grid.has-cell-selection:focus-visible {
   user-select: none;
 }
 .drill-report table.grid.is-flat thead .flat-letter-row .flat-corner {
-  left: 0; z-index: 9; width: 42px; min-width: 42px;
+  left: 0; z-index: 9;
+  width: var(--flat-gutter); min-width: var(--flat-gutter);
   cursor: pointer;
 }
 .drill-report table.grid.is-flat thead .flat-letter-row .flat-corner:hover {
@@ -1869,7 +1874,7 @@ table.grid.has-cell-selection:focus-visible {
    drag grip, type badge and funnel filter. Buttons sit on top of the dense
    20px header, so the label keeps its space and the controls stay clickable. */
 .drill-report table.grid.is-flat thead .dgrid-col-row th.flat-col-head {
-  padding-right: 34px;
+  padding-right: var(--flat-head-tools);
 }
 .drill-report table.grid.is-flat thead .dgrid-col-row th.flat-col-head.is-dragging {
   opacity: .55;
@@ -1892,10 +1897,6 @@ table.grid.has-cell-selection:focus-visible {
 }
 .flat-col-drag { right: 2px; cursor: grab; letter-spacing: -2px; }
 .flat-col-filter { right: 15px; }
-/* Narrower labels still leave room for the funnel, menu and grip. */
-.drill-report table.grid.is-flat thead .dgrid-col-row th.flat-col-head {
-  padding-right: 43px;
-}
 .flat-col-drag:hover, .flat-col-filter:hover { opacity: 1; color: var(--accent); }
 .flat-col-filter.is-active { opacity: 1; color: var(--accent); }
 .flat-col-filter svg { width: 10px; height: 10px; fill: currentColor; }
@@ -2204,7 +2205,8 @@ table.grid.has-cell-selection:focus-visible {
   .flat-prefs-caption { display: none; }
 }
 .drill-report table.grid.is-flat thead .dgrid-col-row th:nth-child(1) {
-  left: 0; z-index: 9; width: 42px; min-width: 42px;
+  left: 0; z-index: 9;
+  width: var(--flat-gutter); min-width: var(--flat-gutter);
   background: var(--panel-3);
   border-right: 1px solid var(--border-strong);
 }
@@ -2220,7 +2222,7 @@ table.grid.has-cell-selection:focus-visible {
 .drill-report table.grid.is-flat tbody td:last-child { border-right: 0; }
 .drill-report table.grid.is-flat tbody th.flat-rownum {
   position: sticky; left: 0; z-index: 4;
-  width: 42px; min-width: 42px; padding: 0;
+  width: var(--flat-gutter); min-width: var(--flat-gutter); padding: 0;
   background: var(--panel-3); color: var(--muted);
   font: 9px/19px var(--font-mono); font-weight: 400;
   text-align: center; cursor: pointer; user-select: none;
@@ -2269,14 +2271,11 @@ table.grid.has-cell-selection:focus-visible {
   box-shadow: inset -2px 0 0 var(--muted-2),
     5px 0 8px -4px rgba(15, 37, 48, .46);
 }
-.drill-report table.grid.is-flat tbody td:nth-child(4),
-.drill-report table.grid.is-flat tbody td:nth-child(8),
-.drill-report table.grid.is-flat tbody td:nth-child(12),
-.drill-report table.grid.is-flat tbody td:nth-child(16),
-.drill-report table.grid.is-flat thead .dgrid-col-row th:nth-child(4),
-.drill-report table.grid.is-flat thead .dgrid-col-row th:nth-child(8),
-.drill-report table.grid.is-flat thead .dgrid-col-row th:nth-child(12),
-.drill-report table.grid.is-flat thead .dgrid-col-row th:nth-child(16) {
+/* Every fourth *visible* column starts a reading group. The renderers mark
+   the cell with `.flat-zone-start` from the current display index, so reorder
+   and hide move the rule with the data instead of leaving it on nth-child. */
+.drill-report table.grid.is-flat tbody td.flat-zone-start,
+.drill-report table.grid.is-flat thead .dgrid-col-row th.flat-zone-start {
   border-left: 1px solid var(--border-strong);
 }
 .drill-report table.grid.is-flat tbody tr.flat-spacer { height: 0; }

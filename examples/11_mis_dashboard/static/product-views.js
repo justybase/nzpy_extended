@@ -888,6 +888,7 @@ function pvFlatRow(view, row, rowIndex, columns, groupStarts, offsets = []) {
   columns.forEach((column, columnIndex) => {
     const td = pvCellNode(column, row.cells, flatRow, columnIndex);
     if (groupStarts.has(column.key)) td.classList.add("pv-level-group");
+    if (flatZoneStart(columnIndex)) td.classList.add("flat-zone-start");
     flatDecorateFrozen(td, columnIndex, offsets, 3);
     tr.appendChild(td);
   });
@@ -1075,7 +1076,7 @@ function pvRenderFlat(view) {
 
   const colgroup = document.createElement("colgroup");
   const gutter = document.createElement("col");
-  gutter.style.width = "42px";
+  gutter.style.width = `${FLAT_GUTTER}px`;
   colgroup.appendChild(gutter);
   const widths = columns.map((column) => pvColumnTools(view).widthFor(
     column, pvFlatColumnWidth(view, column)));
@@ -1121,6 +1122,7 @@ function pvRenderFlat(view) {
   colRow.appendChild(gutterHead);
   columns.forEach((column, index) => {
     const th = pvFlatHeaderCell(view, column, groupStarts);
+    if (flatZoneStart(index)) th.classList.add("flat-zone-start");
     flatDecorateFrozen(th, index, offsets, 7);
     colRow.appendChild(th);
   });
@@ -1811,8 +1813,10 @@ const productDrillView = {
       ${pvDensitySwitch()}
       <button class="btn small flat-panel-toggle" id="product-drill-panel"
         type="button" aria-pressed="false" hidden>Panel</button>
-      <button class="btn small" id="product-drill-expand" type="button">Expand all</button>
-      <button class="btn small" id="product-drill-collapse" type="button">Collapse all</button>
+      <button class="btn small" id="product-drill-expand" type="button"
+        data-role="expand">Expand all</button>
+      <button class="btn small" id="product-drill-collapse" type="button"
+        data-role="collapse">Collapse all</button>
     </div>
     <div class="table-wrap dgrid-wrap" id="product-drill-grid"></div>
     <footer class="drill-legend" aria-label="How to read the product drill">
@@ -1865,8 +1869,10 @@ const productMatrixView = {
       ${pvDensitySwitch()}
       <button class="btn small flat-panel-toggle" id="product-matrix-panel"
         type="button" aria-pressed="false" hidden>Panel</button>
-      <button class="btn small" id="product-matrix-expand" type="button">Expand all</button>
-      <button class="btn small" id="product-matrix-collapse" type="button">Collapse all</button>
+      <button class="btn small" id="product-matrix-expand" type="button"
+        data-role="expand">Expand all</button>
+      <button class="btn small" id="product-matrix-collapse" type="button"
+        data-role="collapse">Collapse all</button>
     </div>
     <div class="table-wrap dgrid-wrap" id="product-matrix-grid"></div>
     <footer class="drill-legend" aria-label="How to read the product matrix">
@@ -1927,8 +1933,10 @@ const productNestedView = {
       ${pvDensitySwitch()}
       <button class="btn small flat-panel-toggle" id="product-nested-panel"
         type="button" aria-pressed="false" hidden>Panel</button>
-      <button class="btn small" id="product-nested-expand" type="button">Expand all</button>
-      <button class="btn small" id="product-nested-collapse" type="button">Collapse all</button>
+      <button class="btn small" id="product-nested-expand" type="button"
+        data-role="expand">Expand all</button>
+      <button class="btn small" id="product-nested-collapse" type="button"
+        data-role="collapse">Collapse all</button>
     </div>
     <div class="table-wrap dgrid-wrap" id="product-nested-grid"></div>
     <footer class="drill-legend" aria-label="How to read the nested product matrix">
