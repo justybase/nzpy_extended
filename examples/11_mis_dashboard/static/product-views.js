@@ -156,6 +156,15 @@ function pvCustom(view) {
         view.flatSorts = [{ key: view.defaultSort, dir: -1 }];
       }
       view.sort = view.flatSorts[0] || { key: view.defaultSort, dir: -1 };
+      const filters = { ...(view.flatColumnFilters || {}) };
+      delete filters[key];
+      view.flatColumnFilters = filters;
+      delete view.flatColumnWidths[key];
+      view.flatColumnOrder = (view.flatColumnOrder || [])
+        .filter((entry) => entry !== key);
+      view.flatHiddenColumns = (view.flatHiddenColumns || [])
+        .filter((entry) => entry !== key);
+      pvPreferences(view).markDirty();
     },
     onChange: () => {
       if (view.root) pvRender(view);

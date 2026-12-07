@@ -1555,8 +1555,8 @@ const drillCustom = createCustomColumns({
     drillTreeState.customColumns = columns;
     persistUiState();
   },
-  // Removing the column that currently drives the sort falls back to the
-  // default measure instead of leaving a dangling key in the saved layout.
+  // Removing the column drops every layout entry that referenced it: a
+  // dangling sort, filter or width would otherwise survive in localStorage.
   onRemove: (id) => {
     drillTreeState.flatSorts = (drillTreeState.flatSorts || [])
       .filter((entry) => entry.key !== id);
@@ -1565,6 +1565,15 @@ const drillCustom = createCustomColumns({
     }
     drillTreeState.sort = drillTreeState.flatSorts[0]
       || { key: "amount", dir: -1 };
+    const filters = { ...drillTreeState.flatColumnFilters };
+    delete filters[id];
+    drillTreeState.flatColumnFilters = filters;
+    delete drillTreeState.flatColumnWidths[id];
+    drillTreeState.flatColumnOrder = (drillTreeState.flatColumnOrder || [])
+      .filter((key) => key !== id);
+    drillTreeState.flatHiddenColumns = (drillTreeState.flatHiddenColumns || [])
+      .filter((key) => key !== id);
+    persistUiState();
   },
   onChange: () => renderDrillTable(),
 });
