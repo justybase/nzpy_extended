@@ -382,7 +382,12 @@ class ProtocolHandler:
         if key == b"client_encoding":
             encoding = value.decode("ascii").lower()
             conn._client_encoding = pg_to_py_encodings.get(encoding) or encoding
-            conn._char_varchar_encoding = conn._client_encoding
+            # `char_varchar_encoding` is a separate, explicit setting for the
+            # DBOS CHAR/VARCHAR bytes. The session `client_encoding` describes
+            # the text protocol, not the database charset: overwriting it here
+            # silently changed a configured `latin9` to `utf8` whenever the
+            # server reported its text encoding (for example through
+            # `handle_messages()` after a prepared-statement close).
             tupdesc = getattr(conn, "tupdesc", None)
             if tupdesc is not None:
                 tupdesc._native_decoder = None

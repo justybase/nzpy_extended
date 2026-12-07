@@ -18,6 +18,7 @@ from nzpy_extended.types import timestamptz_in
 from nzpy_extended.pool import SyncPool
 from nzpy_extended import core as core_mod
 from nzpy_extended.protocol import CONN_EXECUTING, EXTAB_SOCK_DATA, EXTAB_SOCK_DONE
+from nzpy_extended._protocol import ProtocolHandler
 from nzpy_extended.utils import i_pack as i_pack_mod
 
 
@@ -118,7 +119,7 @@ async def test_connect_applies_application_name_to_handshake(monkeypatch):
             return None
 
     class DummyHandshake:
-        def __init__(self, sock, ssl, log):
+        def __init__(self, sock, ssl, log, send_client_os_user=False):
             self.guardium_applName = "default"
 
         def startup(self, database, security_level, user, password, pg_options):
@@ -538,3 +539,25 @@ def test_buffered_stream_discard_leading_nulls():
     finally:
         loop.close()
         asyncio.set_event_loop(None)
+
+
+@pytest.mark.asyncio
+async def test_parameter_status_does_not_overwrite_char_varchar_encoding():
+    """The session text encoding is not the DBOS CHAR/VARCHAR charset.
+
+    ``char_varchar_encoding`` is an explicit, database-level setting. A
+    server-reported ``client_encoding`` used to replace it, which changed a
+    configured ``latin9`` to ``utf8`` whenever a ParameterStatus was handled
+    outside the handshake (for example through ``handle_messages``).
+    """
+    conn = Connection()
+    conn._client_encoding = "utf8"
+    conn._char_varchar_encoding = "latin9"
+    conn.parameter_statuses = deque(maxlen=100)
+    conn.tupdesc = None
+    handler = ProtocolHandler(conn)
+
+    await handler.handle_PARAMETER_STATUS(b"client_encoding\x00UTF8\x00", None)
+
+    assert conn._client_encoding == "utf8"
+    assert conn._char_varchar_encoding == "latin9"

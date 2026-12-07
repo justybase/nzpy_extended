@@ -62,6 +62,7 @@ async def connect(
     ssl_verify: bool = True,
     connect_timeout: float | None = None,
     buffer_size: int = DEFAULT_BUFFER_SIZE,
+    send_client_os_user: bool = False,
 ) -> Connection:
     conn = Connection()
     try:
@@ -72,7 +73,8 @@ async def connect(
                           logOptions, client_encoding,
                           pgOptions, ssl_verify=ssl_verify,
                           connect_timeout=connect_timeout,
-                          buffer_size=buffer_size)
+                          buffer_size=buffer_size,
+                          send_client_os_user=send_client_os_user)
         if on_connect is not None:
             result = on_connect(conn)
             if hasattr(result, '__await__'):

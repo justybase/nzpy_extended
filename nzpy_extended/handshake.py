@@ -56,7 +56,8 @@ class SyncHandshake:
         self,
         sock: _socket.socket | ssl.SSLSocket,
         ssl_params: dict[str, Any] | None,
-        log: logging.Logger
+        log: logging.Logger,
+        send_client_os_user: bool = True,
     ) -> None:
         self._hsVersion: int | None = None
         self._protocol1: int | None = None
@@ -74,7 +75,11 @@ class SyncHandshake:
         self.secured: bool = False
 
         self.guardium_clientOS: str = system()
-        self.guardium_clientOSUser: str = getuser()
+        # The handshake has no separate privacy switch: an empty value keeps the
+        # frame shape intact without disclosing the local account. The caller's
+        # send_client_os_user flag gates both this field and the optional
+        # startup statement.
+        self.guardium_clientOSUser: str = getuser() if send_client_os_user else ""
         self.guardium_clientHostName: str = gethostname()
         self.guardium_applName: str = path.basename(argv[0])
 

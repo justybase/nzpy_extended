@@ -38,6 +38,7 @@ _CONNECT_DEFAULTS: dict[str, Any] = {
     'tcp_keepalive': True,
     'char_varchar_encoding': 'latin9',
     'client_encoding': 'utf8',
+    'send_client_os_user': False,
 }
 
 

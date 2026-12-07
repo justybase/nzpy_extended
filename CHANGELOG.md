@@ -2,6 +2,21 @@
 
 All notable changes to `nzpy_extended` are documented in this file.
 
+## Unreleased
+
+### Added
+
+- `send_client_os_user` on `connect()` (sync and async), default `False`.
+  Turning it on makes the driver report the local operating-system account so
+  that `_V_SESSION.CLIENT_OS_USERNAME` identifies who connected. Netezza has no
+  handshake field for this: the server copies the text after `OS Username: `
+  from a statement's text, so the driver sends the same startup `select
+  version(), ...` statement the vendor ODBC driver and the C# driver send, and
+  reads its row. That costs one extra round trip, and only when the option is
+  on. It is off by default because it discloses the local account name; the C#
+  driver keeps it on to preserve its historical behaviour. See
+  `docs/pyodbc_migration.md` for the mechanism and its caveats.
+
 ## 0.9.5 - 2026-12-02
 
 ### Fixed

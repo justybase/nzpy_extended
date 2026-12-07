@@ -328,6 +328,50 @@ when the server casts into a `VARCHAR` column.
 > default. If your data contains non-ASCII text, set the encoding explicitly
 > and verify with a round-trip test.
 
+## 6a. Reporting the client OS account (`CLIENT_OS_USERNAME`)
+
+`_V_SESSION.CLIENT_OS_USERNAME` names the operating-system account behind a
+connection. It is useful for auditing who connected, but it is also a disclosure
+of the local account name - so the two drivers default differently.
+
+| Driver | Default | Where the setting lives |
+|---|---|---|
+| `JustyBase.NetezzaDriver` (C#) | **on** (historical behaviour) | `SendClientOsUser=true/false` in the connection string |
+| `nzpy_extended` (Python) | **off** | `send_client_os_user=True/False` argument |
+
+```python
+conn = nz.connect(..., send_client_os_user=True)   # opt in
+```
+
+**How it works.** Netezza has no handshake field for this value. The server
+copies the text after `OS Username: ` out of the *text* of a statement into the
+column. When the option is on, the driver sends the same startup statement the
+vendor ODBC driver and the C# driver send:
+
+```sql
+select version(), 'ODBC Client Version: ...', '64-bit',
+       'OS Platform: ...', 'OS Username: dusko'
+```
+
+The row is read and discarded, so the connection is left idle rather than
+mid-result. That costs one extra round trip, and only when the option is on.
+
+**Caveats worth knowing.**
+
+- This depends on server behaviour that is not part of any published protocol.
+  It is the same mechanism the ODBC and C# drivers rely on, so it is likely to
+  stay, but it is a scrape and could change.
+- The account comes from `getpass.getuser()`, falling back to `USERNAME`/`USER`
+  when no login record exists (containers, service accounts). If neither
+  resolves, the statement is skipped rather than sent with a blank value.
+- The scrape is gated on the session's client type: the server only parses the
+  marker for types it maps to a SQL client. `nzpy_extended` sends `13`
+  (`sql-python`), which is parsed. Types the server maps to `unknown` - notably
+  `15`, the Node.js driver's default - are skipped, so the column stays empty
+  even though the statement succeeds.
+- Set `send_client_os_user=False` (the default) where the local account name
+  must not leave the host.
+
 ## 7. TLS and SecurityLevel
 
 ```python

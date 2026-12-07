@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import getpass
+import os
+import platform
 import tempfile
 import logging
 import logging.handlers
@@ -67,6 +70,61 @@ NULL_CHAR = "\x00"
 
 arr_trans = dict(zip(map(ord, "[] 'u"), list('{}') + [None] * 3))
 
+# The label the vendor ODBC driver and the C# driver send in their client-info
+# probe. Kept identical so a tool that recognises one driver's audit row
+# recognises ours; it names the protocol rather than this package, because the
+# column it feeds lives in _V_SESSION and is read by DBA tooling.
+_ODBC_COMPATIBLE_CLIENT_LABEL = f"ODBC Client Version: {nzpy_extended_client_version}"
+
+
+def _client_os_user() -> str:
+    """Local account name reported to the appliance when the caller opts in.
+
+    Falls back to environment variables because ``getpass.getuser()`` raises
+    ``OSError`` where no login record exists - containers and service accounts
+    often have neither ``LOGNAME`` nor ``USER``. A partial value is worse than
+    none, so an unresolvable account yields an empty string and the statement is
+    skipped rather than sent with a blank value.
+    """
+    try:
+        return getpass.getuser()
+    except (OSError, KeyError):
+        return os.environ.get("USERNAME") or os.environ.get("USER") or ""
+
+
+def _client_info_statement(os_user: str) -> str:
+    """The startup probe that reports who is connected.
+
+    This mirrors the statement both the vendor ODBC driver and the C# driver
+    send: Netezza has no handshake field for the client OS account, so the
+    server copies the text after ``OS Username: `` out of a statement's text
+    into ``_V_SESSION.CLIENT_OS_USERNAME``. Keeping the same shape as those
+    drivers means the same value lands in the same column.
+
+    ``version()`` is kept first so the statement is still useful on its own:
+    it returns the server release, which the connection logs at debug level.
+    """
+    return (
+        "select version(), "
+        f"'{_ODBC_COMPATIBLE_CLIENT_LABEL}', "
+        "'64-bit', "
+        f"'OS Platform: {platform.system()}', "
+        f"'OS Username: {os_user}'"
+    )
+
+
+def _client_info_matches(row: Sequence[Any]) -> bool:
+    """Whether a client-info row really came from this statement.
+
+    Some servers answer an unknown ``version()`` shape differently, and a
+    prepared-statement cache could in principle return a stale row. Only a row
+    whose first column looks like a Netezza release is accepted.
+    """
+    if not row:
+        return False
+    release = row[0]
+    return isinstance(release, str) and "Release" in release
+
 
 async def _collect_rows(rows: Iterable[Any] | AsyncIterable[Any]) -> list[Any]:
     """Materialise rows so the schema can be inferred from every one of them."""
@@ -123,6 +181,7 @@ class Connection:
     _cached_header: Any
     _copy_done: bool
     _server_version: Any
+    _server_release: str | None
     tupdesc: Any
 
     Warning = property(lambda self: self._getError(Warning))
@@ -229,10 +288,19 @@ class Connection:
             client_encoding: str = "utf8",
             pgOptions: str | None = None, ssl_verify: bool = True,
             connect_timeout: float | None = None,
-            buffer_size: int = DEFAULT_BUFFER_SIZE) -> None:
+            buffer_size: int = DEFAULT_BUFFER_SIZE,
+            send_client_os_user: bool = False) -> None:
         self._buffer_size = buffer_size
         self._char_varchar_encoding = char_varchar_encoding
         self._client_encoding = "utf8"
+        self._send_client_os_user = bool(send_client_os_user)
+        # Set by the protocol when the server reports its version; a
+        # LooseVersion used for feature comparisons.
+        self._server_version: Any = None
+        # Release string from the client-info SELECT, when send_client_os_user
+        # is on. Deliberately separate from ``_server_version``: overwriting
+        # that LooseVersion with a string would break the comparisons.
+        self._server_release: str | None = None
         self._commands_with_count = (
             b"INSERT", b"DELETE", b"UPDATE"
         )
@@ -346,7 +414,10 @@ class Connection:
             hs_ssl = dict(ssl)  # pyright: ignore[reportUnknownArgumentType]
         hs_ssl.setdefault('ssl_verify', ssl_verify)
         hs_ssl.setdefault('server_hostname', host)
-        hs = handshake.SyncHandshake(self._usock, hs_ssl, self.log)
+        hs = handshake.SyncHandshake(
+            self._usock, hs_ssl, self.log,
+            send_client_os_user=self._send_client_os_user,
+        )
         if application_name:
             hs.guardium_applName = application_name
         try:
@@ -427,14 +498,32 @@ class Connection:
             if not await self._execute(self._cursor, query, None):
                 return False
 
-            # The client-version statement tells the server which driver is connected.
-            # The informational SELECTs that used to follow (version, database
-            # encoding, ODBC features, identifier case) only fed debug logging, so
-            # they are gone: each one cost a round trip on every new connection.
-            client_info = "SET CLIENT_VERSION = '{}'"
-            query = client_info.format(nzpy_extended_client_version)
+            # The client-version statement tells the server which driver is
+            # connected.
+            query = f"SET CLIENT_VERSION = '{nzpy_extended_client_version}'"
             if not await self._execute(self._cursor, query, None):
                 return False
+
+            # Opt-in: report the local OS account so _V_SESSION names the client
+            # login. Netezza has no handshake field for it; the server copies
+            # the text after "OS Username: " out of a statement into the
+            # session row, which is why this is a SELECT rather than a SET.
+            # The statement is the same shape the ODBC and C# drivers send.
+            if send_client_os_user:
+                os_user = _client_os_user()
+                # Resolved once: an empty account fills nothing, so skip the
+                # round trip rather than send a blank marker.
+                if os_user:
+                    if not await self._execute(
+                            self._cursor,
+                            _client_info_statement(os_user), None):
+                        return False
+                    # fetchall, not fetchone: it also exhausts the result
+                    # generator, so the connection is left idle rather than
+                    # mid-result.
+                    rows = await self._cursor.fetchall()
+                    if rows and _client_info_matches(rows[0]):
+                        self._server_release = rows[0][0]
 
             return True
 
@@ -450,6 +539,15 @@ class Connection:
             raise self.error
 
         self.in_transaction = False
+        # The setup statements above are consumed by their callers, but a caller
+        # may stop early (fetchone() on a multi-row result, for example), which
+        # leaves the generator mid-result with ReadyForQuery still unread. The
+        # read below is unconditional and assumes the wire is positioned at the
+        # trailing padding, so drain any such result first: without this the
+        # padding read consumes row bytes and desynchronises the stream.
+        active_gen = getattr(self, '_active_generator', None)
+        if active_gen is not None:
+            await self.drain_protocol_generator(active_gen)
         await self._read(4)
         self.status = None
 
