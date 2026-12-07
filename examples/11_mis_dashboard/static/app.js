@@ -1764,14 +1764,17 @@ function hierarchyExportUrl(fmt, layout) {
 }
 
 function syncDrillDensityButtons() {
+  const root = drillTreeState.children.get("root");
+  const available = drillDefaultExpansionTargets(root).length > 0;
   const applied = syncGridToolbar(drillToolbar(), {
     density: drillTreeState.density,
     expanding: drillTreeState.expanding,
     panel: drillTreeState.flatPanel,
     // Flat cannot auto-expand a tree that is not on screen.
-    autoExpand: drillDefaultExpansionTargets(
-      drillTreeState.children.get("root")).length > 0,
+    autoExpand: available,
   });
+  const auto = drillToolbar()?.querySelector('[data-role="auto-expand"]');
+  if (auto) auto.checked = available && drillAutoExpandPreference();
   // Flat has no group rows, so expand/collapse have no meaning there. The
   // shared toolbar hides them; the layout picker only exists in Flat.
   drillFlatPrefs.setVisible(Boolean(applied?.flat));
