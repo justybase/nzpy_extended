@@ -364,6 +364,17 @@ def main() -> int:
               wait_for(page, "#dgrid tbody tr[data-key^='branch:']")
               and page.locator("#dgrid tbody tr[data-key^='branch:']").count() > 0)
         page.screenshot(path=str(out_dir / "04b_auto_expand.png"))
+        # The region-rooted product matrix uses the same policy and toolbar.
+        open_menu(page, "Product × hierarchy")
+        check("matrix region head sees the auto-expand control",
+              wait_for(page, "#product-matrix-auto-wrap:not([hidden])"))
+        expanded = wait_for(
+            page, "#product-matrix-grid tbody tr[data-key^='branch:']")
+        matrix_branches = page.locator(
+            "#product-matrix-grid tbody tr[data-key^='branch:']").count()
+        check("matrix starts with the region expanded",
+              expanded and matrix_branches > 0, f"branches={matrix_branches}")
+        page.screenshot(path=str(out_dir / "04c_matrix_auto_expand.png"))
         switch_persona(page, "NET01", "Network analyst")
 
         # Narrow layouts: navigation, KPI values and pickers must fit.
@@ -501,6 +512,59 @@ def main() -> int:
         check("Ctrl+Arrow jumps to the edge in every Flat sheet",
               edge["col"] is not None and edge["col"] == edge["last"], str(edge))
         page.screenshot(path=str(out_dir / "10_flat_shared.png"))
+
+        # ------------------------------------------ browser-only custom columns
+        print("Custom columns")
+        page.locator("#product-drill-add-column").click()
+        page.wait_for_selector("#product-drill-column-form:not([hidden])",
+                               timeout=10000)
+        page.fill("#product-drill-dcf-label", "Booked per deal")
+        page.fill("#product-drill-dcf-formula", "[Booked] / [Deals] * 100")
+        page.select_option("#product-drill-dcf-fmt", "pct")
+        page.select_option("#product-drill-dcf-decimals", "0")
+        page.locator("#product-drill-dcf-submit").click()
+        page.wait_for_function(
+            """() => {
+              const th = document.querySelector(
+                '#product-drill-grid table.is-flat thead th[data-col^="custom_"]');
+              return th && th.textContent.includes('Booked per deal');
+            }""",
+            timeout=10000,
+        )
+        custom = page.evaluate(
+            """() => {
+              const th = document.querySelector(
+                '#product-drill-grid table.is-flat thead th[data-col^="custom_"]');
+              const key = th.dataset.col;
+              const cell = document.querySelector(
+                '#product-drill-grid table.is-flat tbody td[data-col="' + key + '"]');
+              return {
+                key,
+                text: cell?.textContent || '',
+                tools: th.querySelectorAll('.flat-col-filter, .flat-col-drag').length,
+                remove: Boolean(th.querySelector('.drill-col-remove')),
+                labels: [...document.querySelectorAll(
+                  '#product-drill-grid table.is-flat thead .dgrid-group-row th')]
+                  .map((cell) => cell.textContent),
+              };
+            }"""
+        )
+        check("custom column renders in the Flat sheet",
+              custom["text"].strip() not in ("", "—")
+              and "%" in custom["text"], str(custom))
+        check("custom column keeps the Flat header tools",
+              custom["tools"] == 2 and custom["remove"]
+              and any("Custom" in label for label in custom["labels"]),
+              str(custom))
+        page.locator("#product-drill-grid table.is-flat thead "
+                     "th[data-col^='custom_'] .drill-col-remove").click()
+        page.wait_for_function(
+            """() => !document.querySelector(
+              '#product-drill-grid table.is-flat thead th[data-col^="custom_"]')""",
+            timeout=10000,
+        )
+        check("removing a custom column repaints the sheet", True)
+        page.screenshot(path=str(out_dir / "11b_custom_column.png"))
 
         # Flat can also be read one record at a time in a newspaper panel.
         page.locator("#product-drill-panel").click()
