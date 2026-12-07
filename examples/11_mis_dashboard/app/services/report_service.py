@@ -27,7 +27,21 @@ from app.services.derived_disk_cache import DerivedDiskCache
 # Bump when the derived payload shape changes (for example new column
 # descriptions) so an old disk entry is not served indefinitely.
 HIERARCHY_CACHE_VERSION = 3
-PRODUCT_CACHE_VERSION = 4
+PRODUCT_CACHE_VERSION = 5
+
+
+def _product_response(payload: dict[str, Any], user: SessionUser | None,
+                      level: str) -> dict[str, Any]:
+    """Attach the first-load expansion policy after the payload cache.
+
+    Product roots are product groups, so the shared region policy disables
+    itself there. Keeping the field on both product contracts means the
+    frontend can read ``default_expansion`` without guessing the view.
+    """
+    response = dict(payload)
+    response["default_expansion"] = hierarchy_drill.default_expansion(
+        user, level, [])
+    return response
 
 
 class ReportService:
@@ -512,13 +526,13 @@ class ReportService:
                parent or "", from_, to, as_of, attribution)
         cached = self._cache.get(key)
         if cached is not None:
-            return cached
+            return _product_response(cached, user, level)
         disk_key = DerivedDiskCache.key(*key)
         if self._disk is not None:
             persisted = await self._disk.get(disk_key)
             if persisted is not None:
                 self._cache[key] = persisted
-                return persisted
+                return _product_response(persisted, user, level)
         payload = await product_drill.build_level(
             self._repo_for(user, as_of, attribution), level, parent, from_, to)
         payload["freshness"] = self._freshness()
@@ -533,7 +547,7 @@ class ReportService:
         self._cache[key] = payload
         if self._disk is not None:
             await self._disk.set(disk_key, payload)
-        return payload
+        return _product_response(payload, user, level)
 
     async def product_tree(self, from_: str | None, to: str | None,
                            user: SessionUser | None = None,
@@ -649,7 +663,7 @@ class ReportService:
                 return persisted
         payload = await product_matrix.build_level(
             self._repo_for(user, as_of, attribution), level, parent, from_, to,
-            detail=detail)
+            detail=detail, user=user)
         payload["freshness"] = self._freshness()
         if as_of is not None and audit is not None:
             data_through = str(audit["source_max_date"])[:10]

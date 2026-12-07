@@ -65,6 +65,8 @@ TABLES: dict[str, tuple[list[str], list[list[Any]]]] = {
 FULL_USER = SessionUser(code="NET_HEAD01", name="Network head", role="NETWORK_HEAD")
 BRANCH_USER = SessionUser(code="BR_DIR_BEL01", name="Branch director",
                           role="BRANCH_DIRECTOR", branch_id=2)
+REGIONAL_USER = SessionUser(code="REG_DIR_RNOR", name="Regional director",
+                            role="REGIONAL_DIRECTOR", region_id=2)
 
 
 @pytest.fixture
@@ -164,6 +166,38 @@ async def test_product_matrix_columns_and_values(service: ReportService) -> None
     advisors = await service.product_matrix_level(
         "advisor", "DUB01", "2025-09", "2025-10", FULL_USER)
     assert {row["code"] for row in advisors["rows"]} == {"P0001", "P0002"}
+
+
+async def test_matrix_region_head_gets_default_expansion(
+        service: ReportService) -> None:
+    payload = await service.product_matrix_level(
+        "region", None, "2025-09", "2025-10", REGIONAL_USER)
+
+    assert [row["code"] for row in payload["rows"]] == ["RNOR"]
+    assert payload["default_expansion"] == {
+        "enabled": True,
+        "level": "region",
+        "codes": ["RNOR"],
+        "reason": "region_scope",
+    }
+    # Cached payloads keep the same presentation metadata.
+    cached = await service.product_matrix_level(
+        "region", None, "2025-09", "2025-10", REGIONAL_USER)
+    assert cached["default_expansion"]["codes"] == ["RNOR"]
+
+
+async def test_product_default_expansion_is_disabled_where_it_has_no_root(
+        service: ReportService) -> None:
+    matrix = await service.product_matrix_level(
+        "region", None, "2025-09", "2025-10", FULL_USER)
+    branch = await service.product_matrix_level(
+        "branch", "RNOR", "2025-09", "2025-10", REGIONAL_USER)
+    product = await service.product_level(
+        "group", None, "2025-09", "2025-10", REGIONAL_USER)
+
+    assert matrix["default_expansion"]["enabled"] is False
+    assert branch["default_expansion"]["enabled"] is False
+    assert product["default_expansion"]["enabled"] is False
 
 
 async def test_product_matrix_tree_loads_each_source_table_once() -> None:

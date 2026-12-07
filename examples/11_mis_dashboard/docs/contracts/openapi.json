@@ -1908,6 +1908,11 @@
               }
             ]
           },
+          "default_expansion": {
+            "additionalProperties": true,
+            "title": "Default Expansion",
+            "type": "object"
+          },
           "freshness": {
             "additionalProperties": true,
             "title": "Freshness",
@@ -2267,6 +2272,11 @@
                 "type": "null"
               }
             ]
+          },
+          "default_expansion": {
+            "additionalProperties": true,
+            "title": "Default Expansion",
+            "type": "object"
           },
           "freshness": {
             "additionalProperties": true,

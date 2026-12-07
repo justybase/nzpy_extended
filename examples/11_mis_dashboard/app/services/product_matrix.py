@@ -340,7 +340,8 @@ def _payload(ctx: dict[str, Any], level: str,
 
 async def build_level(cache: Any, level: str, parent: str | None,
                       from_ym: str, to_ym: str,
-                      detail: str = "group") -> dict[str, Any]:
+                      detail: str = "group",
+                      user: Any = None) -> dict[str, Any]:
     """Organization level with booked values by group or group + subgroup."""
     if level not in LEVELS:
         raise ValueError("level must be region, branch or advisor")
@@ -351,8 +352,26 @@ async def build_level(cache: Any, level: str, parent: str | None,
     ctx = await _context(cache, from_ym, to_ym, detail)
     parent_id, parent_info = org._resolve_parent(
         level, parent, ctx["maps"], ctx["eligible"])
-    return _payload(ctx, level, parent_info,
-                    _rows_for(ctx, level, parent_id))
+    payload = _payload(ctx, level, parent_info,
+                       _rows_for(ctx, level, parent_id))
+    payload["default_expansion"] = _default_expansion(
+        user, level, ctx["maps"])
+    return payload
+
+
+def _default_expansion(user: Any, level: str,
+                       maps: dict[str, dict[int, dict[str, Any]]]) -> dict[str, Any]:
+    """Resolve the region-scope policy through the matrix's id maps.
+
+    Matrix rows expose the region code but not its surrogate id, so the shared
+    hierarchy policy (which matches on ``id``) receives a small id/code view of
+    the region dimension instead of the response rows. Any non-region level is
+    left to the same policy, which disables itself.
+    """
+    regions = maps.get("regions", {})
+    rows = [{"id": region_id, "code": entity.get("region_code")}
+            for region_id, entity in regions.items()]
+    return org.default_expansion(user, level, rows)
 
 
 async def build_tree(cache: Any, from_ym: str, to_ym: str,

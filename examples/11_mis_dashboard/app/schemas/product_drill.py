@@ -47,6 +47,10 @@ class ProductLevelResponse(BaseModel):
     comparison: PeriodInfo | None = None
     freshness: dict[str, Any] = Field(default_factory=dict)
     reporting_context: dict[str, Any] = Field(default_factory=dict)
+    # Optional first-load expansion policy, mirrored from the hierarchy drill.
+    # Product roots are groups, so it stays disabled there; the matrix opens on
+    # regions and can therefore expand the user's own region.
+    default_expansion: dict[str, Any] = Field(default_factory=dict)
 
 
 class MatrixNode(BaseModel):
@@ -77,3 +81,4 @@ class MatrixLevelResponse(BaseModel):
     comparison: PeriodInfo | None = None
     freshness: dict[str, Any] = Field(default_factory=dict)
     reporting_context: dict[str, Any] = Field(default_factory=dict)
+    default_expansion: dict[str, Any] = Field(default_factory=dict)

@@ -318,11 +318,68 @@ function pvToolbar(view) {
 }
 
 function pvSyncButtons(view) {
-  syncGridToolbar(pvToolbar(view), {
+  const toolbar = pvToolbar(view);
+  syncGridToolbar(toolbar, {
     density: view.density,
     expanding: view.expanding,
     panel: view.flatPanel,
+    // Only region-rooted product views receive a default expansion policy;
+    // the product drill starts at groups and therefore has nothing to open.
+    autoExpand: pvExpansionTargets(view).length > 0,
   });
+  const auto = toolbar?.querySelector('[data-role="auto-expand"]');
+  if (auto) {
+    auto.checked = pvExpansionTargets(view).length > 0
+      && pvAutoExpandPreference(view);
+  }
+}
+
+// Region-scope first-load expansion, mirroring the hierarchy drill. The server
+// returns a policy (level + region codes); the browser decides whether the
+// saved preference allows applying it.
+function pvExpansionTargets(view) {
+  const policy = view.root?.default_expansion;
+  if (!policy?.enabled || !Array.isArray(policy.codes) || !policy.codes.length) {
+    return [];
+  }
+  const codes = new Set(policy.codes.map(String));
+  return (view.root.rows || []).filter((row) =>
+    row.has_children && row.code && codes.has(String(row.code)));
+}
+
+function pvAutoExpandKey(view) {
+  return `mis.productAutoExpand.v1:${view.id}`;
+}
+
+function pvAutoExpandPreference(view) {
+  try {
+    return localStorage.getItem(pvAutoExpandKey(view)) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+async function pvExpandDefaults(view) {
+  const targets = pvExpansionTargets(view);
+  if (!targets.length || view.density === "flat") return false;
+  const pageId = pageRequestId;
+  try {
+    for (const row of targets) {
+      const key = pvNodeKey(row.level, row.code);
+      if (!view.children.has(key)) {
+        await pvLoadChildren(view, row);
+        if (pageId !== pageRequestId) return false;
+      }
+      view.expanded.add(key);
+    }
+    return true;
+  } catch (err) {
+    if (pageId === pageRequestId) {
+      showToast(`Could not auto-expand ${targets.map((row) => row.name)
+        .join(", ")}: ${err.message}`);
+    }
+    return false;
+  }
 }
 
 function pvTogglePanel(view) {
@@ -1618,6 +1675,17 @@ function pvWire(view) {
   $(view.ids.expand)?.addEventListener("click", () => void pvExpandAll(view));
   $(view.ids.collapse)?.addEventListener("click", () => pvCollapseAll(view));
   $(view.ids.panel)?.addEventListener("click", () => pvTogglePanel(view));
+  pvToolbar(view)?.querySelector('[data-role="auto-expand"]')
+    ?.addEventListener("change", async (event) => {
+      try {
+        localStorage.setItem(pvAutoExpandKey(view),
+          event.target.checked ? "on" : "off");
+      } catch { /* private mode */ }
+      if (!event.target.checked) return;
+      const pageId = pageRequestId;
+      await pvExpandDefaults(view);
+      if (pageId === pageRequestId) pvRender(view);
+    });
   pvRenderExport(view);
   document.querySelectorAll("#custom-page .density-option").forEach((button) => {
     button.addEventListener("click", () => pvSetDensity(view, button.dataset.density));
@@ -1642,10 +1710,17 @@ async function pvLoad(view) {
     const root = await pvRequest(view, view.rootLevel, null);
     if (pageId !== pageRequestId) return;
     view.root = root;
+    pvSyncButtons(view);
     if (view.density === "flat") {
       view.flatPriorExpanded = new Set(view.expanded);
       void pvEnsureFlatRows(view);
     } else {
+      // Region-scoped users see their own region open on the first paint,
+      // unless they turned the toolbar preference off.
+      if (pvAutoExpandPreference(view)) {
+        await pvExpandDefaults(view);
+        if (pageId !== pageRequestId) return;
+      }
       pvRender(view);
     }
   } catch (err) {
@@ -1732,6 +1807,8 @@ const productMatrixView = {
       searchId: "product-matrix-search", hintId: "product-matrix-hint",
       panelId: "product-matrix-panel",
       expandId: "product-matrix-expand", collapseId: "product-matrix-collapse",
+      autoExpandId: "product-matrix-auto-expand",
+      autoExpandWrapId: "product-matrix-auto-wrap",
       placeholder: "Find a region, branch or advisor",
       ariaLabel: "Filter organization",
     })}
@@ -1790,6 +1867,8 @@ const productNestedView = {
       searchId: "product-nested-search", hintId: "product-nested-hint",
       panelId: "product-nested-panel",
       expandId: "product-nested-expand", collapseId: "product-nested-collapse",
+      autoExpandId: "product-nested-auto-expand",
+      autoExpandWrapId: "product-nested-auto-wrap",
       placeholder: "Find a region, branch or advisor",
       ariaLabel: "Filter organization",
     })}
