@@ -1926,7 +1926,8 @@ table.grid.has-cell-selection:focus-visible {
   color: var(--muted-2); cursor: default;
 }
 .flat-col-menu .menu-sep {
-  height: 1px; margin: 4px 0; background: var(--border);
+  height: 1px; margin: 4px 0; padding: 0; background: var(--border);
+  border-radius: 0; font-size: 0;
 }
 .flat-col-menu-btn {
   position: absolute; top: 2px; right: 29px;
