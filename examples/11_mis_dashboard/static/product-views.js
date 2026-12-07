@@ -31,19 +31,6 @@ function pvReadDensity() {
 
 let pvDensityPreference = pvReadDensity();
 
-function pvDensitySwitch() {
-  return `<div class="density-switch" role="group" aria-label="Row density"
-      title="Table row density">
-      <button class="density-option" type="button" data-density="compact"
-        aria-pressed="true" title="Compact rows">Compact</button>
-      <button class="density-option" type="button" data-density="comfortable"
-        aria-pressed="false" title="Slightly looser rows">Comfortable</button>
-      <button class="density-option" type="button" data-density="flat"
-        aria-pressed="false"
-        title="Excel-style sheet with row numbers, column letters and leaf rows">Flat</button>
-    </div>`;
-}
-
 // Spreadsheet-style cell selection is shared by all product views. The
 // hierarchy drill has its own implementation because Flat mode is virtualised;
 // these tables are small enough to walk the rendered cells directly.
@@ -70,62 +57,47 @@ const pvGrid = new GridSelectionController({
   openMenu: (x, y) => pvOpenMenu(x, y),
   onCellContext: (row, col) => pvSetFilterContext(row, col),
 });
-// Same header tools and layout picker as the hierarchy drill Flat sheet.
-// State is attached to each product view, so every report has its own saved
-// order, filters and sort.
-const pvPreferenceCache = new Map();
+// Same header tools and saved-layout picker as the hierarchy drill Flat
+// sheet. bindFlatState owns the option objects; each product view supplies its
+// own state and the parts that differ (columns, header lookup, fallback sort),
+// so reorder, filters, freeze and layouts cannot drift from the drill.
+const pvFlatCache = new Map();
 
-function pvPreferences(view) {
-  let prefs = pvPreferenceCache.get(view.id);
-  if (prefs) return prefs;
-  prefs = new FlatPreferences({
+function pvFlat(view) {
+  let bound = pvFlatCache.get(view.id);
+  if (bound) return bound;
+  bound = bindFlatState(view, {
     report: view.id,
-    getState: () => ({
-      column_order: view.flatColumnOrder,
-      filters: view.flatColumnFilters,
-      sort: view.sort,
-      sorts: view.flatSorts,
-      column_widths: view.flatColumnWidths,
-      hidden_columns: view.flatHiddenColumns,
-      search: view.query,
-      freeze_columns: view.flatFreezeColumns,
-      freeze_count: view.flatFreezeCount,
-      panel: view.flatPanel,
-    }),
-    setFreeze: (count, legacy) => {
-      view.flatFreezeCount = Math.max(0, Number(count) || 0);
-      view.flatFreezeColumns = legacy !== false
-        && view.flatFreezeCount > 0;
-    },
-    applyState: (layout) => {
-      view.flatColumnOrder = [...layout.column_order];
-      view.flatColumnFilters = { ...layout.filters };
-      view.flatColumnWidths = { ...(layout.column_widths || {}) };
-      view.flatHiddenColumns = [...(layout.hidden_columns || [])];
-      view.flatFreezeColumns = layout.freeze_columns !== false;
-      view.flatFreezeCount = Number.isInteger(layout.freeze_count)
-        ? layout.freeze_count : (layout.freeze_columns !== false ? 2 : 0);
-      view.flatSorts = layout.sorts?.length
-        ? layout.sorts.map((entry) => ({ ...entry }))
-        : (layout.sort ? [{ ...layout.sort }] : []);
-      view.sort = view.flatSorts[0] || { key: view.defaultSort, dir: -1 };
-      if (layout.panelExplicit && typeof layout.panel === "boolean") {
-        view.flatPanel = layout.panel;
-        setFlatPanelPreference(layout.panel, view.id);
-      }
+    defaultSort: view.defaultSort,
+    getColumns: () => view.root?.columns || [],
+    headerElement: (key) => document.querySelector(
+      `#${view.ids.grid} table.is-flat thead th[data-col="${key}"]`),
+    // Value lists read the unfiltered leaf snapshot so deselected values can
+    // always be selected again.
+    sourceRows: () => view.flatSourceRows || [],
+    format: (value, fmt) => formatDrillValue(value, fmt),
+    render: () => pvRender(view),
+    export: () => pvRenderExport(view),
+    onLayoutApplied: () => {
       if (view.root) pvRender(view);
       pvSyncExport(view);
     },
-    applySearch: (text) => {
-      view.query = String(text || "");
+    setSearchInput: (text) => {
       const search = $(view.ids.search);
-      if (search) search.value = view.query;
-      if (view.root) pvRender(view);
+      if (search) search.value = text;
     },
-    reRender: () => pvRender(view),
+    onSearchApplied: () => { if (view.root) pvRender(view); },
   });
-  pvPreferenceCache.set(view.id, prefs);
-  return prefs;
+  pvFlatCache.set(view.id, bound);
+  return bound;
+}
+
+function pvPreferences(view) {
+  return pvFlat(view).prefs;
+}
+
+function pvColumnTools(view) {
+  return pvFlat(view).tools;
 }
 
 // Rebuild the Export split button after a saved layout is applied; its href
@@ -135,86 +107,15 @@ function pvSyncExport(view) {
   if (host && typeof host.__flatRebuild === "function") host.__flatRebuild();
 }
 
-function pvColumnTools(view) {
-  if (!view.flatColumns) {
-    view.flatColumns = new FlatColumnTools({
-      getColumns: () => view.root?.columns || [],
-      getOrder: () => view.flatColumnOrder,
-      setOrder: (order) => { view.flatColumnOrder = order; },
-      getFilters: () => view.flatColumnFilters,
-      setFilters: (filters) => { view.flatColumnFilters = filters; },
-      getSort: () => view.sort,
-      getSorts: () => view.flatSorts || [view.sort],
-      setSorts: (sorts) => {
-        view.flatSorts = sorts;
-        view.sort = sorts[0] || { key: view.defaultSort, dir: -1 };
-      },
-      getHidden: () => view.flatHiddenColumns,
-      getWidth: (key) => view.flatColumnWidths[key],
-      onResize: (column, width) => {
-        view.flatColumnWidths[column.key] = width;
-      },
-      onAutofit: (column) => view.flatColumns.autofit(column),
-      onResetWidth: (column) => {
-        delete view.flatColumnWidths[column.key];
-        pvPreferences(view).markDirty();
-        pvRender(view);
-      },
-      onHide: (column) => {
-        view.flatHiddenColumns = [...view.flatHiddenColumns, column.key];
-        pvPreferences(view).markDirty();
-        pvRender(view);
-      },
-      onShowHidden: () => {
-        view.flatHiddenColumns = [];
-        pvPreferences(view).markDirty();
-        pvRender(view);
-      },
-      onSort: (column, dir) => view.flatColumns.applySort(column, dir),
-      onFreezeCount: (column) => {
-        const keys = pvDisplayKeys(view);
-        view.flatFreezeCount = Math.max(0, keys.indexOf(column.key) + 1);
-        view.flatFreezeColumns = view.flatFreezeCount > 0;
-        pvPreferences(view).markDirty();
-        pvRender(view);
-      },
-      isLocked: (column) => pvDisplayKeys(view)
-        .slice(0, view.flatFreezeCount || 0)
-        .includes(String(column.key)),
-      isFreezeLocked: () => false,
-      isHideLocked: (column) => pvDisplayColumns(view).length <= 1
-        && pvDisplayColumns(view)[0]?.key === column.key,
-      getHeaderElement: (key) => document.querySelector(
-        `#${view.ids.grid} table.is-flat thead th[data-col="${key}"]`),
-      // Value lists read the unfiltered leaf snapshot so deselected values can
-      // always be selected again.
-      getRows: () => view.flatSourceRows || [],
-      format: (value, fmt) => formatDrillValue(value, fmt),
-      onChange: () => {
-        pvPreferences(view).markDirty();
-        pvRenderExport(view);
-      },
-      reRender: () => pvRender(view),
-    });
-  }
-  return view.flatColumns;
-}
-
 // Keys in display order, used by freeze counts. `ordered()` does not consult
 // `isLocked`, so this cannot recurse.
 function pvDisplayKeys(view) {
-  const hidden = new Set(view.flatHiddenColumns || []);
-  return pvColumnTools(view).ordered(view.root?.columns || [])
-    .filter((column) => !hidden.has(column.key))
-    .map((column) => column.key);
+  return pvFlat(view).displayKeys();
 }
 
 function pvDisplayColumns(view) {
-  const columns = view.root?.columns || [];
-  if (view.density !== "flat") return columns;
-  const hidden = new Set(view.flatHiddenColumns || []);
-  return pvColumnTools(view).ordered(columns)
-    .filter((column) => !hidden.has(column.key));
+  if (view.density !== "flat") return view.root?.columns || [];
+  return pvFlat(view).displayColumns();
 }
 
 // Chips for every active filter, the search and hidden columns. The chip
@@ -411,32 +312,17 @@ async function pvLoadChildren(view, row, signal = null) {
   return payload;
 }
 
+function pvToolbar(view) {
+  return $(view.ids.grid)?.closest(".drill-report")
+    ?.querySelector(".drill-toolbar") || null;
+}
+
 function pvSyncButtons(view) {
-  const expand = $(view.ids.expand);
-  const collapse = $(view.ids.collapse);
-  const flat = view.density === "flat";
-  // Flat has no group rows: hide Expand/Collapse instead of leaving dead
-  // buttons, so the layout picker and Panel toggle fit on one toolbar line.
-  if (expand) {
-    expand.hidden = flat;
-    expand.disabled = view.expanding;
-    expand.textContent = view.expanding ? "Expanding…" : "Expand all";
-    expand.title = "";
-  }
-  if (collapse) {
-    collapse.hidden = flat;
-    collapse.disabled = false;
-    collapse.title = "";
-  }
-  const panel = $(view.ids.panel);
-  if (panel) {
-    panel.hidden = !flat;
-    panel.textContent = view.flatPanel ? "Table" : "Panel";
-    panel.setAttribute("aria-pressed", String(Boolean(view.flatPanel)));
-    panel.title = view.flatPanel
-      ? "Show the Excel-style table again"
-      : "Browse the filtered rows one at a time in a panel";
-  }
+  syncGridToolbar(pvToolbar(view), {
+    density: view.density,
+    expanding: view.expanding,
+    panel: view.flatPanel,
+  });
 }
 
 function pvTogglePanel(view) {
@@ -722,15 +608,6 @@ function pvApplyGroupBoundaries(table) {
 }
 
 /* ------------------------------------------------ flat (Excel-style) mode */
-
-function pvFlatColumnWidth(view, column) {
-  if (column.key === "code") return 64;
-  if (column.key === "name") return 230;
-  if (view.detail === "subgroup" && column.fmt === "eur") return 126;
-  if (column.fmt === "eur") return 104;
-  if (column.fmt === "pct") return 96;
-  return 86;
-}
 
 function pvFlatGroupStarts(view) {
   const spec = view.root?.header_rows;
@@ -1079,7 +956,7 @@ function pvRenderFlat(view) {
   gutter.style.width = `${FLAT_GUTTER}px`;
   colgroup.appendChild(gutter);
   const widths = columns.map((column) => pvColumnTools(view).widthFor(
-    column, pvFlatColumnWidth(view, column)));
+    column, flatColumnWidth(column, { detail: view.detail })));
   columns.forEach((column, index) => {
     const col = document.createElement("col");
     col.style.width = `${widths[index]}px`;
@@ -1171,11 +1048,7 @@ function pvRenderFlat(view) {
 }
 
 function pvSyncDensityButtons(view) {
-  document.querySelectorAll("#custom-page .density-option").forEach((button) => {
-    const active = button.dataset.density === view.density;
-    button.classList.toggle("is-active", active);
-    button.setAttribute("aria-pressed", String(active));
-  });
+  pvSyncButtons(view);
 }
 
 async function pvEnsureFlatRows(view) {
@@ -1805,19 +1678,13 @@ const productDrillView = {
         <span id="product-drill-export"></span>
       </div>
     </div>
-    <div class="drill-toolbar">
-      <input id="product-drill-search" class="drill-search" type="search"
-        placeholder="Find a group, subgroup or product" aria-label="Filter products">
-      <span class="drill-hint" id="product-drill-hint"></span>
-      <span class="drill-toolbar-spacer"></span>
-      ${pvDensitySwitch()}
-      <button class="btn small flat-panel-toggle" id="product-drill-panel"
-        type="button" aria-pressed="false" hidden>Panel</button>
-      <button class="btn small" id="product-drill-expand" type="button"
-        data-role="expand">Expand all</button>
-      <button class="btn small" id="product-drill-collapse" type="button"
-        data-role="collapse">Collapse all</button>
-    </div>
+    ${renderGridToolbar({
+      searchId: "product-drill-search", hintId: "product-drill-hint",
+      panelId: "product-drill-panel",
+      expandId: "product-drill-expand", collapseId: "product-drill-collapse",
+      placeholder: "Find a group, subgroup or product",
+      ariaLabel: "Filter products",
+    })}
     <div class="table-wrap dgrid-wrap" id="product-drill-grid"></div>
     <footer class="drill-legend" aria-label="How to read the product drill">
       <div class="drill-legend-head">
@@ -1861,19 +1728,13 @@ const productMatrixView = {
         <span id="product-matrix-export"></span>
       </div>
     </div>
-    <div class="drill-toolbar">
-      <input id="product-matrix-search" class="drill-search" type="search"
-        placeholder="Find a region, branch or advisor" aria-label="Filter organization">
-      <span class="drill-hint" id="product-matrix-hint"></span>
-      <span class="drill-toolbar-spacer"></span>
-      ${pvDensitySwitch()}
-      <button class="btn small flat-panel-toggle" id="product-matrix-panel"
-        type="button" aria-pressed="false" hidden>Panel</button>
-      <button class="btn small" id="product-matrix-expand" type="button"
-        data-role="expand">Expand all</button>
-      <button class="btn small" id="product-matrix-collapse" type="button"
-        data-role="collapse">Collapse all</button>
-    </div>
+    ${renderGridToolbar({
+      searchId: "product-matrix-search", hintId: "product-matrix-hint",
+      panelId: "product-matrix-panel",
+      expandId: "product-matrix-expand", collapseId: "product-matrix-collapse",
+      placeholder: "Find a region, branch or advisor",
+      ariaLabel: "Filter organization",
+    })}
     <div class="table-wrap dgrid-wrap" id="product-matrix-grid"></div>
     <footer class="drill-legend" aria-label="How to read the product matrix">
       <div class="drill-legend-head">
@@ -1925,19 +1786,13 @@ const productNestedView = {
         <span id="product-nested-export"></span>
       </div>
     </div>
-    <div class="drill-toolbar">
-      <input id="product-nested-search" class="drill-search" type="search"
-        placeholder="Find a region, branch or advisor" aria-label="Filter organization">
-      <span class="drill-hint" id="product-nested-hint"></span>
-      <span class="drill-toolbar-spacer"></span>
-      ${pvDensitySwitch()}
-      <button class="btn small flat-panel-toggle" id="product-nested-panel"
-        type="button" aria-pressed="false" hidden>Panel</button>
-      <button class="btn small" id="product-nested-expand" type="button"
-        data-role="expand">Expand all</button>
-      <button class="btn small" id="product-nested-collapse" type="button"
-        data-role="collapse">Collapse all</button>
-    </div>
+    ${renderGridToolbar({
+      searchId: "product-nested-search", hintId: "product-nested-hint",
+      panelId: "product-nested-panel",
+      expandId: "product-nested-expand", collapseId: "product-nested-collapse",
+      placeholder: "Find a region, branch or advisor",
+      ariaLabel: "Filter organization",
+    })}
     <div class="table-wrap dgrid-wrap" id="product-nested-grid"></div>
     <footer class="drill-legend" aria-label="How to read the nested product matrix">
       <div class="drill-legend-head">

@@ -209,6 +209,21 @@ function flatZoneStart(columnIndex) {
   return columnIndex >= 0 && columnIndex % 4 === 2;
 }
 
+// Default width for a Flat column. One helper for the hierarchy drill and every
+// product sheet: identity columns are fixed, calculated columns stay compact,
+// and the nested matrix asks for a wider EUR cell so "Booked" stays readable.
+function flatColumnWidth(column, options = {}) {
+  if (column.key === "code") return 64;
+  if (column.key === "name") return 230;
+  if (column.custom) return 112;
+  if (options.detail === "subgroup" && column.fmt === "eur") return 126;
+  if (column.fmt === "status") return 96;
+  if (column.fmt === "progress") return 88;
+  if (column.fmt === "eur") return 104;
+  if (column.fmt === "pct") return 96;
+  return 86;
+}
+
 /* Date Filter presets, expressed as the same inclusive ISO range a user could
  * type ("2026-03-01..2026-03-31"). Local time matches the month labels.
  */
@@ -2036,6 +2051,99 @@ class FlatColumnTools {
  * Hidden columns are shown too, so a column cannot disappear without a way to
  * bring it back.
  */
+/* Shared toolbar contract. The drill and every product report render the same
+ * strip: search, hint, spacer, + Column, saved-layout picker, density switch,
+ * Panel and Expand/Collapse. Owners pass the ids their handlers already use;
+ * order, labels and roles live here so the two pages cannot drift apart.
+ */
+function renderDensitySwitch() {
+  return `<div class="density-switch" role="group" aria-label="Row density"
+      title="Table row density">
+      <button class="density-option" type="button" data-density="compact"
+        aria-pressed="true" title="Compact rows">Compact</button>
+      <button class="density-option" type="button" data-density="comfortable"
+        aria-pressed="false" title="Slightly looser rows">Comfortable</button>
+      <button class="density-option" type="button" data-density="flat"
+        aria-pressed="false"
+        title="Excel-style sheet with row numbers, column letters and virtualised leaf rows">Flat</button>
+    </div>`;
+}
+
+function renderGridToolbar(config = {}) {
+  const {
+    searchId, hintId, panelId, expandId, collapseId,
+    placeholder = "Find a row", ariaLabel = "Filter the table",
+    autoExpandId = null, autoExpandWrapId = null, extra = "",
+  } = config;
+  const auto = autoExpandId
+    ? `<label class="drill-auto" id="${autoExpandWrapId || `${autoExpandId}-wrap`}"
+        hidden
+        title="Expand your region when this report opens; remembered in this browser">
+        <input id="${autoExpandId}" type="checkbox" data-role="auto-expand">
+        Auto-expand
+      </label>`
+    : "";
+  return `<div class="drill-toolbar">
+      <input id="${searchId}" class="drill-search" type="search"
+        placeholder="${placeholder}" aria-label="${ariaLabel}">
+      <span class="drill-hint" id="${hintId}"></span>
+      ${auto}
+      <span class="drill-toolbar-spacer"></span>
+      ${extra}
+      ${renderDensitySwitch()}
+      <button class="btn small flat-panel-toggle" id="${panelId}" type="button"
+        data-role="panel" aria-pressed="false" hidden>Panel</button>
+      <button class="btn small" id="${expandId}" type="button"
+        data-role="expand">Expand all</button>
+      <button class="btn small" id="${collapseId}" type="button"
+        data-role="collapse">Collapse all</button>
+    </div>`;
+}
+
+// Repaint the toolbar for one density. Flat removes the group-row controls,
+// reveals Panel and hides Auto-expand; Compact/Comfortable do the inverse.
+// Returns the normalised density so owners can react without re-deriving it.
+function syncGridToolbar(toolbar, state = {}) {
+  if (!toolbar) return null;
+  const density = ["comfortable", "flat"].includes(state.density)
+    ? state.density : "compact";
+  const flat = density === "flat";
+  toolbar.querySelectorAll(".density-option").forEach((button) => {
+    const active = button.dataset.density === density;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+  const expand = toolbar.querySelector('[data-role="expand"]');
+  if (expand) {
+    expand.hidden = flat;
+    expand.disabled = Boolean(state.expanding);
+    expand.textContent = state.expanding ? "Expanding…" : "Expand all";
+    expand.title = "";
+  }
+  const collapse = toolbar.querySelector('[data-role="collapse"]');
+  if (collapse) {
+    collapse.hidden = flat;
+    collapse.disabled = false;
+    collapse.title = "";
+  }
+  const panel = toolbar.querySelector('[data-role="panel"]');
+  if (panel) {
+    const open = Boolean(state.panel);
+    panel.hidden = !flat;
+    panel.textContent = open ? "Table" : "Panel";
+    panel.setAttribute("aria-pressed", String(open));
+    panel.title = open
+      ? "Show the Excel-style table again"
+      : "Browse the filtered rows one at a time in a panel";
+  }
+  const auto = toolbar.querySelector('[data-role="auto-expand"]');
+  if (auto) {
+    const wrap = auto.closest(".drill-auto");
+    if (wrap) wrap.hidden = flat || !state.autoExpand;
+  }
+  return { density, flat };
+}
+
 function renderFlatFilterBar(card, config = {}) {
   if (!card) return;
   const allColumns = config.allColumns || config.columns || [];
@@ -2603,6 +2711,9 @@ class FlatPreferences {
     this.loadToken = 0;
     this.root = null;
     this.els = null;
+    // The toolbar toggle is coarse (on/off) but must not flatten a custom
+    // prefix: remember the last non-zero count so re-checking restores it.
+    this.lastFreezeCount = 0;
     this.baseline = this.serialise();
     this.shared = FLAT_LINK_PARAM.report === this.report
       ? FLAT_LINK_PARAM.layout : null;
@@ -2765,14 +2876,21 @@ class FlatPreferences {
 
     const freezeLabel = document.createElement("label");
     freezeLabel.className = "flat-prefs-freeze";
-    freezeLabel.title = "Keep Code and Name at the left edge while scrolling";
+    freezeLabel.title = "Keep the leading columns at the left edge while scrolling";
     const freeze = document.createElement("input");
     freeze.type = "checkbox";
     freeze.addEventListener("change", () => {
       if (this.applying || this.busy) return;
-      // Legacy checkbox: on = freeze the default identity prefix, off = none.
-      // The header menu's "Freeze up to this column" sets an exact count.
-      this.options.setFreeze?.(freeze.checked ? 2 : 0, freeze.checked);
+      // One source of truth is the count. This toggle releases the prefix and
+      // remembers it, so checking again restores the exact saved count instead
+      // of silently snapping back to the default two columns.
+      if (freeze.checked) {
+        this.options.setFreeze?.(this.lastFreezeCount || 2, true);
+      } else {
+        const count = this.state().freeze_count;
+        if (count > 0) this.lastFreezeCount = count;
+        this.options.setFreeze?.(0, false);
+      }
       this.options.reRender?.();
       this.markDirty();
     });
@@ -2993,7 +3111,9 @@ class FlatPreferences {
         ? this.active : FLAT_DEFAULT_LAYOUT;
     }
     select.disabled = this.busy;
-    freeze.checked = this.state().freeze_columns;
+    const freezeCount = this.state().freeze_count;
+    freeze.checked = freezeCount > 0;
+    if (freezeCount > 0) this.lastFreezeCount = freezeCount;
     freeze.disabled = this.busy;
     save.disabled = this.busy;
     update.disabled = this.busy;
@@ -3396,4 +3516,142 @@ class FlatPreferences {
       showToast("Layout imported. Use Save as… to keep it.", { type: "success" });
     }
   }
+}
+
+/* One binder for both Flat owners. The drill state and every product view
+ * expose the same layout fields (flatColumnOrder, flatColumnFilters, flatSorts,
+ * flatColumnWidths, flatHiddenColumns, flatFreezeColumns, flatFreezeCount,
+ * flatPanel, query, sort); only the column source, header lookup and fallback
+ * sort differ, and those are the hooks. Keeping the option objects here means
+ * a fix to reorder, filters, freeze or saved layouts lands in both sheets.
+ */
+function bindFlatState(state, hooks = {}) {
+  let prefs = null;
+  const markDirty = () => prefs?.markDirty();
+  const render = () => hooks.render?.();
+  const defaultSort = () => ({ key: hooks.defaultSort || "amount", dir: -1 });
+
+  const tools = new FlatColumnTools({
+    getColumns: () => hooks.getColumns?.() || [],
+    getOrder: () => state.flatColumnOrder,
+    setOrder: (order) => { state.flatColumnOrder = order; },
+    getFilters: () => state.flatColumnFilters,
+    setFilters: (filters) => { state.flatColumnFilters = filters; },
+    getSort: () => state.sort,
+    getSorts: () => state.flatSorts || [state.sort],
+    setSorts: (sorts) => {
+      state.flatSorts = sorts;
+      state.sort = sorts[0] || defaultSort();
+    },
+    getHidden: () => state.flatHiddenColumns,
+    getWidth: (key) => state.flatColumnWidths[key],
+    onResize: (column, width) => {
+      state.flatColumnWidths[column.key] = width;
+    },
+    onAutofit: (column) => tools.autofit(column),
+    onResetWidth: (column) => {
+      delete state.flatColumnWidths[column.key];
+      markDirty();
+      render();
+    },
+    onHide: (column) => {
+      state.flatHiddenColumns = [...state.flatHiddenColumns, column.key];
+      markDirty();
+      render();
+    },
+    onShowHidden: () => {
+      state.flatHiddenColumns = [];
+      markDirty();
+      render();
+    },
+    onSort: (column, dir) => tools.applySort(column, dir),
+    onFreezeCount: (column) => {
+      const keys = displayKeys();
+      state.flatFreezeCount = Math.max(0, keys.indexOf(column.key) + 1);
+      state.flatFreezeColumns = state.flatFreezeCount > 0;
+      markDirty();
+      render();
+    },
+    // Freezing pins the first N visible columns; the grip and the menu both
+    // consult this prefix, and neither reorders to free a column.
+    isLocked: (column) => displayKeys()
+      .slice(0, state.flatFreezeCount || 0)
+      .includes(String(column.key)),
+    isFreezeLocked: () => false,
+    isHideLocked: (column) => {
+      const columns = displayColumns();
+      return columns.length <= 1 && columns[0]?.key === column.key;
+    },
+    getHeaderElement: (key) => hooks.headerElement?.(key),
+    // The value list reads the unfiltered leaf snapshot, not the rows left by
+    // the previous filter, so a deselected value can always be restored.
+    getRows: () => hooks.sourceRows?.() || [],
+    valueFor: hooks.valueFor,
+    format: (value, fmt) => hooks.format?.(value, fmt),
+    onChange: () => {
+      markDirty();
+      hooks.export?.();
+    },
+    reRender: render,
+  });
+
+  function displayColumns() {
+    const columns = hooks.getColumns?.() || [];
+    const hidden = new Set(state.flatHiddenColumns || []);
+    return tools.ordered(columns).filter((column) => !hidden.has(column.key));
+  }
+
+  function displayKeys() {
+    return displayColumns().map((column) => column.key);
+  }
+
+  prefs = new FlatPreferences({
+    report: hooks.report || state.id,
+    getState: () => ({
+      column_order: state.flatColumnOrder,
+      filters: state.flatColumnFilters,
+      sort: state.sort,
+      sorts: state.flatSorts,
+      column_widths: state.flatColumnWidths,
+      hidden_columns: state.flatHiddenColumns,
+      search: state.query,
+      freeze_columns: state.flatFreezeColumns,
+      freeze_count: state.flatFreezeCount,
+      panel: state.flatPanel,
+    }),
+    // `freeze_columns` is the pre-count layout flag; only the count is writable
+    // now, and it drives the legacy flag so old links keep opening.
+    setFreeze: (count, legacy) => {
+      state.flatFreezeCount = Math.max(0, Number(count) || 0);
+      state.flatFreezeColumns = legacy !== false && state.flatFreezeCount > 0;
+    },
+    applyState: (layout) => {
+      state.flatColumnOrder = [...layout.column_order];
+      state.flatColumnFilters = { ...layout.filters };
+      state.flatColumnWidths = { ...(layout.column_widths || {}) };
+      state.flatHiddenColumns = [...(layout.hidden_columns || [])];
+      state.flatFreezeColumns = layout.freeze_columns !== false;
+      state.flatFreezeCount = Number.isInteger(layout.freeze_count)
+        ? layout.freeze_count : (layout.freeze_columns !== false ? 2 : 0);
+      state.flatSorts = layout.sorts?.length
+        ? layout.sorts.map((entry) => ({ ...entry }))
+        : (layout.sort ? [{ ...layout.sort }] : []);
+      state.sort = state.flatSorts[0] || defaultSort();
+      if (layout.panelExplicit && typeof layout.panel === "boolean") {
+        state.flatPanel = layout.panel;
+        setFlatPanelPreference(layout.panel, hooks.report || state.id);
+      }
+      (hooks.onLayoutApplied || render)();
+    },
+    // Search is part of a saved layout: applying it repaints the input without
+    // re-triggering the debounced query.
+    applySearch: (text) => {
+      state.query = String(text || "");
+      hooks.setSearchInput?.(state.query);
+      (hooks.onSearchApplied || hooks.onLayoutApplied || render)();
+    },
+    reRender: render,
+  });
+
+  return { tools, prefs, displayColumns, displayKeys };
 }
