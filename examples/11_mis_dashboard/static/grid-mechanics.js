@@ -146,12 +146,10 @@ function flatAppendLayout(params, state, columns = null) {
 // schema instead of returning 422 for an unknown key.
 function flatServerLayout(state, columns) {
   if (!state || !Array.isArray(columns) || !columns.length) return state;
-  // Keep only columns the export server knows about. A removed custom column
-  // can still linger in the saved order, filters or widths; dropping anything
-  // outside the current server column set keeps the payload valid.
-  const known = new Set(columns.filter((column) => !column.custom)
+  const custom = new Set(columns.filter((column) => column.custom)
     .map((column) => String(column.key)));
-  const keep = (key) => known.has(String(key));
+  if (!custom.size) return state;
+  const keep = (key) => !custom.has(String(key));
   const filters = {};
   Object.keys(state.filters || {}).forEach((key) => {
     if (keep(key)) filters[key] = state.filters[key];
