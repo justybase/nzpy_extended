@@ -317,6 +317,15 @@ All three pages use the same disk-backed derived-cache pattern as the hierarchy
 drill and inherit role scoping from the masked repository. The contract is in
 [`docs/product-drill.md`](docs/product-drill.md).
 
+The shared toolbar is rendered by one template for the drill and all product
+pages: search, hint, `+ Column`, density switch, saved-layout picker (Flat) and
+Expand/Collapse. Region-rooted product matrices also show **Auto-expand** when
+the API returns a `default_expansion` policy for the signed-in user (the product
+drill starts at groups, so the control stays hidden there). `+ Column` opens the
+same browser-only formula builder as the hierarchy drill; product formulas are
+stored per report, and calculated columns are visible in both grouped and Flat
+densities but excluded from saved layouts and XLSB links.
+
 Each product page also offers `Compact`, `Comfortable` and `Flat` density.
 Flat loads every level in one bulk `GET /api/product-drill/tree` (or the matrix
 `/tree`) request, lists only leaf rows (products or advisors) in an Excel-style

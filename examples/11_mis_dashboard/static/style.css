@@ -972,6 +972,7 @@ table.grid tr.drillable td:first-child::after { content: "›"; margin-left: 6px
 .dstatus-warning { color: var(--warn); } .dstatus-warning::before { background: var(--warn); }
 .dstatus-critical { color: var(--bad); } .dstatus-critical::before { background: var(--bad); }
 .dgrid-custom-head { box-shadow: inset 3px 0 0 var(--accent-soft); }
+.dgrid-custom-cell { background: color-mix(in srgb, var(--accent-soft) 28%, transparent); }
 .drill-col-remove {
   display: inline-grid; place-items: center; width: 12px; height: 12px;
   margin-left: 4px; padding: 0; border: 0; border-radius: 2px;

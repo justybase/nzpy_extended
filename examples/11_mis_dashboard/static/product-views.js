@@ -69,13 +69,16 @@ function pvFlat(view) {
   bound = bindFlatState(view, {
     report: view.id,
     defaultSort: view.defaultSort,
-    getColumns: () => view.root?.columns || [],
+    getColumns: () => pvColumns(view),
     headerElement: (key) => document.querySelector(
       `#${view.ids.grid} table.is-flat thead th[data-col="${key}"]`),
     // Value lists read the unfiltered leaf snapshot so deselected values can
     // always be selected again.
     sourceRows: () => view.flatSourceRows || [],
-    format: (value, fmt) => formatDrillValue(value, fmt),
+    valueFor: (row, column) => pvCustomValue(view, column, row?.cells),
+    format: (value, fmt, column) => (column?.custom
+      ? formatCustomColumnValue(value, column)
+      : formatDrillValue(value, fmt)),
     render: () => pvRender(view),
     export: () => pvRenderExport(view),
     onLayoutApplied: () => {
@@ -114,8 +117,66 @@ function pvDisplayKeys(view) {
 }
 
 function pvDisplayColumns(view) {
-  if (view.density !== "flat") return view.root?.columns || [];
+  if (view.density !== "flat") return pvColumns(view);
   return pvFlat(view).displayColumns();
+}
+
+// Browser-only calculated columns. The spec array is stored per report, so a
+// formula added in the product drill does not leak into the matrices. The
+// shared controller owns the parser and the form; this view only supplies the
+// base columns, a sample row and the persistence hooks.
+const PV_CUSTOM_STORAGE_PREFIX = "mis.flatCustom.v1";
+
+function pvCustomStorageKey(view) {
+  return `${PV_CUSTOM_STORAGE_PREFIX}:${view.id}`;
+}
+
+const pvCustomCache = new Map();
+
+function pvCustom(view) {
+  let controller = pvCustomCache.get(view.id);
+  if (controller) return controller;
+  controller = createCustomColumns({
+    prefix: view.id.replace(/_/g, "-"),
+    getColumns: () => view.root?.columns || [],
+    getSample: () => {
+      const root = view.root;
+      const row = root?.rows?.[0] || root?.total;
+      return row ? { name: row.name || "Total", cells: row.cells } : null;
+    },
+    getState: () => view.customColumns || [],
+    setState: (columns) => {
+      view.customColumns = columns;
+      writeCustomColumns(pvCustomStorageKey(view), columns);
+    },
+    onRemove: (key) => {
+      view.flatSorts = (view.flatSorts || [])
+        .filter((entry) => entry.key !== key);
+      if (!view.flatSorts.length) {
+        view.flatSorts = [{ key: view.defaultSort, dir: -1 }];
+      }
+      view.sort = view.flatSorts[0] || { key: view.defaultSort, dir: -1 };
+    },
+    onChange: () => {
+      if (view.root) pvRender(view);
+      pvRenderExport(view);
+    },
+  });
+  pvCustomCache.set(view.id, controller);
+  return controller;
+}
+
+// Everything the sheet shows: the backend columns plus calculated leaves.
+// Export links deliberately keep the backend order only, because the server
+// cannot evaluate a browser formula.
+function pvColumns(view) {
+  const base = view.root?.columns || [];
+  const custom = pvCustom(view).specs();
+  return custom.length ? [...base, ...custom] : base;
+}
+
+function pvCustomValue(view, column, cells) {
+  return column.custom ? pvCustom(view).value(column, cells) : undefined;
 }
 
 // Chips for every active filter, the search and hidden columns. The chip
@@ -129,7 +190,7 @@ function pvFilterBarConfig(view) {
     pvRender(view);
   };
   return {
-    columns: view.root?.columns || [],
+    columns: pvColumns(view),
     hidden: view.flatHiddenColumns || [],
     filters: view.flatColumnFilters || {},
     search: view.query,
@@ -227,6 +288,7 @@ function pvReset(view) {
   view.flatError = null;
   view.flatPriorExpanded = null;
   view.flatPanel = readFlatPanelPreference(view.id);
+  view.customColumns = readCustomColumns(pvCustomStorageKey(view));
   view.panelIndex = 0;
   pvFlatState = null;
   pvFlatFrame = 0;
@@ -243,16 +305,34 @@ function pvReset(view) {
   view.controller = null;
 }
 
-function pvSortValue(row, key) {
+function pvSortValue(row, key, view = null) {
+  const spec = view?.customColumns?.length
+    ? view.customColumns.find((column) => column.id === key)
+    : null;
+  if (spec) return pvCustom(view).value(spec, row.cells);
   return row.cells ? row.cells[key] : null;
+}
+
+// Sorting a Flat sheet resolves every comparison through pvSortValue; cache
+// the custom spec lookup once instead of scanning the tiny array per cell.
+function pvSortResolver(view) {
+  const custom = view?.customColumns?.length
+    ? new Map(view.customColumns.map((column) => [column.id, column]))
+    : null;
+  const controller = custom ? pvCustom(view) : null;
+  return (row, key) => {
+    const spec = custom?.get(key);
+    return spec ? controller.value(spec, row.cells)
+      : (row.cells ? row.cells[key] : null);
+  };
 }
 
 function pvArrange(view, nodes) {
   const sort = view.sort;
   if (!sort.key) return [...nodes];
   return [...nodes].sort((a, b) => {
-    const va = pvSortValue(a, sort.key);
-    const vb = pvSortValue(b, sort.key);
+    const va = pvSortValue(a, sort.key, view);
+    const vb = pvSortValue(b, sort.key, view);
     if (va === null || va === undefined) return 1;
     if (vb === null || vb === undefined) return -1;
     if (typeof va === "number" && typeof vb === "number") {
@@ -515,11 +595,13 @@ function pvCollapseAll(view) {
   pvRender(view);
 }
 
-function pvCellNode(column, cells, row, columnIndex) {
+function pvCellNode(view, column, cells, row, columnIndex) {
   const td = document.createElement("td");
   td.dataset.col = column.key;
   td.dataset.pvCol = String(columnIndex);
-  const value = cells ? cells[column.key] : null;
+  const value = column.custom
+    ? pvCustomValue(view, column, cells)
+    : (cells ? cells[column.key] : null);
   if (column.key === "name" && row) {
     td.className = "dgrid-name";
     td.style.paddingLeft = `${4 + row.depth * 13}px`;
@@ -567,8 +649,11 @@ function pvCellNode(column, cells, row, columnIndex) {
     td.textContent = value ?? "";
   } else {
     td.className = column.fmt === "str" ? "" : "num";
+    if (column.custom) td.classList.add("dgrid-custom-cell");
     if (typeof value === "number" && value < 0) td.classList.add("neg");
-    td.textContent = formatDrillValue(value, column.fmt);
+    td.textContent = column.custom
+      ? formatCustomColumnValue(value, { ...column, decimals: column.decimals })
+      : formatDrillValue(value, column.fmt);
     if (value !== null && value !== undefined) td.title = String(value);
   }
   return td;
@@ -706,7 +791,7 @@ function pvFlatLeafRows(view, filtered = true) {
   // primary one used by the grouped tree views.
   const sorted = view.density === "flat"
     ? flatSortRows(arranged, view.flatSorts?.length
-      ? view.flatSorts : [view.sort], pvSortValue)
+      ? view.flatSorts : [view.sort], pvSortResolver(view))
     : arranged;
   return filtered ? pvFlatFilteredRows(view, sorted) : sorted;
 }
@@ -722,8 +807,25 @@ function pvSelectColumn(col, extend = false) {
 function pvFlatHeaderCell(view, column, groupStarts) {
   const th = document.createElement("th");
   th.scope = "col";
-  th.className = column.fmt === "str" ? "" : "num";
   th.dataset.col = column.key;
+  if (column.custom) {
+    th.className = "num";
+    th.textContent = drillColumnHeader(column);
+    if (view.density === "flat") pvColumnTools(view).decorateHeader(th, column);
+    const arrow = document.createElement("span");
+    arrow.className = "arrow";
+    arrow.textContent = view.density === "flat"
+      ? flatSortArrow(view.flatSorts?.length ? view.flatSorts : [view.sort],
+        column.key)
+      : (view.sort.key === column.key
+        ? (view.sort.dir === 1 ? " ▲" : " ▼") : "");
+    th.appendChild(arrow);
+    th.addEventListener("click", (event) => pvApplySort(
+      view, column.key, event.shiftKey ? 0 : null));
+    pvDecorateCustomHeader(th, view, column);
+    return th;
+  }
+  th.className = column.fmt === "str" ? "" : "num";
   const label = view.detail === "subgroup" && column.label.includes(" · ")
     ? column.label.split(" · ").pop() : column.label;
   th.textContent = drillColumnHeader({ ...column, label });
@@ -820,7 +922,7 @@ function pvFlatRow(view, row, rowIndex, columns, groupStarts, offsets = []) {
   tr.appendChild(number);
   const flatRow = { ...row, depth: 0, has_children: false };
   columns.forEach((column, columnIndex) => {
-    const td = pvCellNode(column, row.cells, flatRow, columnIndex);
+    const td = pvCellNode(view, column, row.cells, flatRow, columnIndex);
     if (groupStarts.has(column.key)) td.classList.add("pv-level-group");
     if (flatZoneStart(columnIndex)) td.classList.add("flat-zone-start");
     flatDecorateFrozen(td, columnIndex, offsets, 3);
@@ -912,14 +1014,16 @@ function pvEnsureFlatCellVisible(row, col) {
   return moved;
 }
 
-function pvPanelValue(column, row) {
+function pvPanelValue(view, column, row) {
   const value = document.createElement("div");
   value.className = "flat-panel-value";
   if (!row) {
     value.textContent = "—";
     return value;
   }
-  const raw = row.cells?.[column.key];
+  const raw = column.custom
+    ? pvCustomValue(view, column, row.cells)
+    : row.cells?.[column.key];
   if (column.key === "name") {
     const name = document.createElement("span");
     name.className = "drill-name";
@@ -934,7 +1038,9 @@ function pvPanelValue(column, row) {
   }
   if (column.fmt !== "str") value.classList.add("is-num");
   if (typeof raw === "number" && raw < 0) value.classList.add("is-neg");
-  value.textContent = formatDrillValue(raw, column.fmt);
+  value.textContent = column.custom
+    ? formatCustomColumnValue(raw, column)
+    : formatDrillValue(raw, column.fmt);
   return value;
 }
 
@@ -964,7 +1070,7 @@ function pvRenderPanel(view) {
     columnType: (column) => pvColumnTools(view).typeLabel(column),
     sort: view.sort,
     filters: view.flatColumnFilters,
-    renderValue: (column, row) => pvPanelValue(column, row),
+    renderValue: (column, row) => pvPanelValue(view, column, row),
     onIndex: (index) => { view.panelIndex = index; },
     onSort: (column) => pvApplySort(view, column.key),
     onFilter: (button, column) => pvColumnTools(view).openValueList(
@@ -1254,12 +1360,14 @@ function pvCellAt(row, col) {
   return tr?.querySelector(`td[data-pv-col="${col}"]`) || null;
 }
 
-function pvCopyValue(column, cells, row) {
+function pvCopyValue(view, column, cells, row) {
   if (!cells) return "";
   if (column.key === "name") {
     return [cells.name, row?.subtitle].filter(Boolean).join(" ");
   }
-  const value = cells[column.key];
+  const value = column.custom
+    ? pvCustomValue(view, column, cells)
+    : cells[column.key];
   return value === null || value === undefined ? "" : String(value);
 }
 
@@ -1288,7 +1396,7 @@ async function pvCopySelection() {
     for (let col = bounds.c1; col <= bounds.c2; col += 1) {
       const column = columns[col];
       if (!column) continue;
-      const value = clean(pvCopyValue(column, cells, sourceRow));
+      const value = clean(pvCopyValue(view, column, cells, sourceRow));
       line.push({
         value,
         numeric: column.fmt !== "str" && value !== "",
@@ -1457,12 +1565,52 @@ function pvWireSelection(view) {
   });
 }
 
+// A calculated column shows its formula on hover and carries the same remove
+// affordance as the hierarchy drill. Kept in one helper so the compact header,
+// the matrix band and the Flat sheet cannot drift.
+function pvDecorateCustomHeader(th, view, column) {
+  th.classList.add("dgrid-custom-head");
+  const description = `= ${column.formula}. Calculated in this browser from `
+    + "the visible report values; clipboard copy includes it, XLSB exports do not.";
+  th.title = description;
+  th.setAttribute("aria-label", `${column.label}. ${description}`);
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "drill-col-remove";
+  remove.textContent = "×";
+  remove.title = `Remove the custom column “${column.label}”`;
+  remove.setAttribute("aria-label", `Remove the custom column ${column.label}`);
+  remove.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    pvCustom(view).remove(column.id);
+  });
+  th.appendChild(remove);
+}
+
+function pvCustomHeaderCell(view, column) {
+  const th = document.createElement("th");
+  th.scope = "col";
+  th.className = "num";
+  th.dataset.col = column.key;
+  th.textContent = drillColumnHeader(column);
+  const arrow = document.createElement("span");
+  arrow.className = "arrow";
+  arrow.textContent = view.sort.key === column.key
+    ? (view.sort.dir === 1 ? " ▲" : " ▼") : "";
+  th.appendChild(arrow);
+  th.addEventListener("click", () => pvApplySort(view, column.key));
+  pvDecorateCustomHeader(th, view, column);
+  return th;
+}
+
 function pvRenderHeader(thead, view, columns) {
   // Optional three-row header contract: measure band, product group, subgroup.
   // Cells may span rows or columns so Code/Name and All products stay pinned
   // while the full product catalog scrolls horizontally.
   const spec = Array.isArray(view.root.header_rows) && view.root.header_rows.length
     ? view.root.header_rows : null;
+  const custom = columns.filter((column) => column.custom);
   if (spec) {
     spec.forEach((cells, level) => {
       const tr = document.createElement("tr");
@@ -1472,13 +1620,23 @@ function pvRenderHeader(thead, view, columns) {
       for (const cell of cells) {
         tr.appendChild(pvHeaderSpecCell(view, cell));
       }
+      // Calculated columns are one self-contained band: they span every
+      // header row, so they never break the measure → group → subgroup
+      // colspans the backend declared.
+      if (level === 0 && custom.length) {
+        for (const column of custom) {
+          const th = pvCustomHeaderCell(view, column);
+          th.rowSpan = spec.length;
+          tr.appendChild(th);
+        }
+      }
       thead.appendChild(tr);
     });
     return;
   }
 
   const groups = view.root.groups || [];
-  if (groups.length) {
+  if (groups.length || custom.length) {
     const groupRow = document.createElement("tr");
     groupRow.className = "dgrid-group-row";
     for (const group of groups) {
@@ -1488,11 +1646,22 @@ function pvRenderHeader(thead, view, columns) {
       if (group.description) th.title = group.description;
       groupRow.appendChild(th);
     }
+    if (custom.length) {
+      const th = document.createElement("th");
+      th.colSpan = custom.length;
+      th.textContent = "Custom · browser only";
+      th.title = "Calculated in this browser; XLSB exports keep the server columns";
+      groupRow.appendChild(th);
+    }
     thead.appendChild(groupRow);
   }
   const colRow = document.createElement("tr");
   colRow.className = "dgrid-col-row";
   columns.forEach((column) => {
+    if (column.custom) {
+      colRow.appendChild(pvCustomHeaderCell(view, column));
+      return;
+    }
     const th = document.createElement("th");
     th.scope = "col";
     th.className = column.fmt === "str" ? "" : "num";
@@ -1532,7 +1701,7 @@ function pvRender(view) {
   // rows may use another source and do not need to reconcile with descendants.
   const allRows = pvAttachView(view, pvFlatten(view));
   const rows = pvFilter(view, allRows);
-  const columns = view.root.columns || [];
+  const columns = pvColumns(view);
   const table = document.createElement("table");
   table.className = `grid dgrid-table drill-table product-grid ${view.tableClass}`
     + (view.density === "comfortable" ? " is-comfortable" : "");
@@ -1546,7 +1715,7 @@ function pvRender(view) {
   const tbody = document.createElement("tbody");
   const appendCells = (tr, cells, row) => {
     columns.forEach((column, index) => {
-      tr.appendChild(pvCellNode(column, cells, row, index));
+      tr.appendChild(pvCellNode(view, column, cells, row, index));
     });
   };
   if (view.root.total?.cells) {
@@ -1627,7 +1796,7 @@ function pvExportHref(view, layout) {
       freeze_columns: view.flatFreezeColumns,
       freeze_count: view.flatFreezeCount,
       search: view.query,
-    });
+    }, pvColumns(view));
   }
   return `${base}?${params}`;
 }
@@ -1675,6 +1844,7 @@ function pvWire(view) {
   $(view.ids.expand)?.addEventListener("click", () => void pvExpandAll(view));
   $(view.ids.collapse)?.addEventListener("click", () => pvCollapseAll(view));
   $(view.ids.panel)?.addEventListener("click", () => pvTogglePanel(view));
+  pvCustom(view).mount();
   pvToolbar(view)?.querySelector('[data-role="auto-expand"]')
     ?.addEventListener("change", async (event) => {
       try {
@@ -1759,7 +1929,9 @@ const productDrillView = {
       expandId: "product-drill-expand", collapseId: "product-drill-collapse",
       placeholder: "Find a group, subgroup or product",
       ariaLabel: "Filter products",
+      extra: renderColumnButton("product-drill"),
     })}
+    ${renderCustomColumnForm("product-drill")}
     <div class="table-wrap dgrid-wrap" id="product-drill-grid"></div>
     <footer class="drill-legend" aria-label="How to read the product drill">
       <div class="drill-legend-head">
@@ -1811,7 +1983,9 @@ const productMatrixView = {
       autoExpandWrapId: "product-matrix-auto-wrap",
       placeholder: "Find a region, branch or advisor",
       ariaLabel: "Filter organization",
+      extra: renderColumnButton("product-matrix"),
     })}
+    ${renderCustomColumnForm("product-matrix")}
     <div class="table-wrap dgrid-wrap" id="product-matrix-grid"></div>
     <footer class="drill-legend" aria-label="How to read the product matrix">
       <div class="drill-legend-head">
@@ -1871,7 +2045,9 @@ const productNestedView = {
       autoExpandWrapId: "product-nested-auto-wrap",
       placeholder: "Find a region, branch or advisor",
       ariaLabel: "Filter organization",
+      extra: renderColumnButton("product-nested"),
     })}
+    ${renderCustomColumnForm("product-nested")}
     <div class="table-wrap dgrid-wrap" id="product-nested-grid"></div>
     <footer class="drill-legend" aria-label="How to read the nested product matrix">
       <div class="drill-legend-head">

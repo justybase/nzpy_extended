@@ -1526,6 +1526,65 @@ const DRILL_EXTRA_COLUMNS = [{
     "number is the same attainment percentage; the gauge is an alternative " +
     "to the status colour and works without colour vision.",
 }];
+/* ------------------------------------------ custom columns (browser only) */
+
+// These columns never reach the API: the formula is evaluated against the
+// cells already on the page, so calculations stay instant and the server
+// contract is untouched. Clipboard copy includes them; XLSB exports cannot.
+// The engine, form and persistence rules live in grid-mechanics.js so the
+// hierarchy drill and every product report share one implementation.
+function drillBaseColumns() {
+  return [
+    ...(drillTreeState.children.get("root")?.columns || []),
+    ...DRILL_EXTRA_COLUMNS,
+  ];
+}
+
+const drillCustom = createCustomColumns({
+  prefix: "drill",
+  hasProgress: true,
+  getColumns: () => drillTreeState.children.get("root")?.columns || [],
+  getExtraColumns: () => DRILL_EXTRA_COLUMNS,
+  getSample: () => {
+    const root = drillTreeState.children.get("root");
+    const row = root?.rows?.[0] || root?.total;
+    return row ? { name: row.name || "Total", cells: row.cells } : null;
+  },
+  getState: () => drillTreeState.customColumns || [],
+  setState: (columns) => {
+    drillTreeState.customColumns = columns;
+    persistUiState();
+  },
+  // Removing the column that currently drives the sort falls back to the
+  // default measure instead of leaving a dangling key in the saved layout.
+  onRemove: (id) => {
+    drillTreeState.flatSorts = (drillTreeState.flatSorts || [])
+      .filter((entry) => entry.key !== id);
+    if (!drillTreeState.flatSorts.length) {
+      drillTreeState.flatSorts = [{ key: "amount", dir: -1 }];
+    }
+    drillTreeState.sort = drillTreeState.flatSorts[0]
+      || { key: "amount", dir: -1 };
+  },
+  onChange: () => renderDrillTable(),
+});
+
+function drillCustomColumnSpecs() {
+  return drillCustom.specs();
+}
+
+function drillCustomValue(column, cells) {
+  return drillCustom.value(column, cells);
+}
+
+function formatDrillCustomValue(value, column) {
+  return formatCustomColumnValue(value, column);
+}
+
+function normalizeDrillCustomColumns(value) {
+  return normalizeCustomColumns(value);
+}
+
 const drillSelection = { anchor: null, focus: null, dragging: false, dragged: false };
 // Every dense grid shares the same mechanics (selection, keyboard, Flat edge
 // jumps). The drill grid supplies only its rendering-specific callbacks.
@@ -1569,9 +1628,16 @@ const {
   // the previous filter, or values could never be re-enabled.
   sourceRows: () => drillFlatSourceRows,
   // The Progress gauge has no `cells.progress`; it paints `attainment`.
-  valueFor: (row, column) => (column.key === "progress"
-    ? row.cells?.attainment : undefined),
-  format: (value, fmt) => formatDrillValue(value, fmt),
+  // Custom columns are computed from the same cells the grid paints, so the
+  // value list and the filter chips see the same number as the cell.
+  valueFor: (row, column) => {
+    if (column.custom) return drillCustom.value(column, row.cells);
+    if (column.key === "progress") return row.cells?.attainment;
+    return undefined;
+  },
+  format: (value, fmt, column) => (column?.custom
+    ? formatCustomColumnValue(value, column)
+    : formatDrillValue(value, fmt)),
   render: () => renderDrillTable(),
   export: () => renderDrillExport(),
   onLayoutApplied: () => {
@@ -1619,267 +1685,6 @@ function drillColumnHeader(column) {
   if (column?.fmt === "eur" && !label.includes("€")) return `${label} (€)`;
   return label;
 }
-
-/* ------------------------------------------ custom columns (browser only) */
-
-// These columns never reach the API: the formula is evaluated against the
-// cells already on the page, so calculations stay instant and the server
-// contract is untouched. Clipboard copy includes them; XLSB exports cannot.
-const DRILL_CUSTOM_LIMIT = 8;
-const DRILL_CUSTOM_FORMATS = new Set(["num", "pct", "eur", "int", "tys"]);
-const drillFormulaCache = new Map();
-const drillColumnRefsCache = new WeakMap();
-
-function drillCustomId() {
-  return `custom_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-}
-
-function drillCustomColumnSpecs() {
-  return drillTreeState.customColumns.map((column) => ({
-    ...column, key: column.id, custom: true,
-  }));
-}
-
-function drillNumericRefs(root) {
-  if (!root) return new Map();
-  const cached = drillColumnRefsCache.get(root);
-  if (cached) return cached;
-  const refs = new Map();
-  const register = (alias, key) => {
-    const name = String(alias ?? "").trim().toLowerCase();
-    if (name) refs.set(name, key);
-  };
-  for (const column of [...(root.columns || []), ...DRILL_EXTRA_COLUMNS]) {
-    if (!["eur", "int", "pct", "dec"].includes(column.fmt)) continue;
-    register(column.label, column.key);
-    register(column.key, column.key);
-    if (column.fmt === "eur") {
-      register(`${column.label} (€)`, column.key);
-      register(`${column.label} (EUR)`, column.key);
-    }
-  }
-  // The Progress gauge repeats attainment, so either name is a valid input.
-  register("progress", "attainment");
-  drillColumnRefsCache.set(root, refs);
-  return refs;
-}
-
-function tokenizeDrillFormula(source) {
-  const text = String(source ?? "")
-    .replace(/[×✕]/g, "*")
-    .replace(/[÷]/g, "/")
-    .replace(/[−–—]/g, "-");
-  const tokens = [];
-  let index = 0;
-  while (index < text.length) {
-    const char = text[index];
-    if (/\s/.test(char)) { index += 1; continue; }
-    if (/[0-9.]/.test(char)) {
-      const match = /^(?:\d+(?:\.\d*)?|\.\d+)/.exec(text.slice(index));
-      if (!match) {
-        throw new Error(`Unexpected number near “${text.slice(index, index + 8)}”.`);
-      }
-      tokens.push({ type: "number", value: Number(match[0]) });
-      index += match[0].length;
-      continue;
-    }
-    if (char === "[") {
-      const end = text.indexOf("]", index + 1);
-      if (end === -1) throw new Error("Close the column name with ].");
-      const name = text.slice(index + 1, end).trim();
-      if (!name) throw new Error("A column reference cannot be empty.");
-      tokens.push({ type: "ref", value: name });
-      index = end + 1;
-      continue;
-    }
-    if (/[A-Za-z_]/.test(char)) {
-      const match = /^[A-Za-z_][A-Za-z0-9_]*/.exec(text.slice(index));
-      tokens.push({ type: "ref", value: match[0] });
-      index += match[0].length;
-      continue;
-    }
-    if ("+-*/()".includes(char)) {
-      tokens.push({ type: char });
-      index += 1;
-      continue;
-    }
-    throw new Error(`Unexpected character “${char}”. Use numbers, column names, `
-      + "+, −, ×, ÷ and ( ).");
-  }
-  return tokens;
-}
-
-function evaluateDrillNode(node, resolve) {
-  if (node.type === "number") return node.value;
-  if (node.type === "ref") {
-    const value = resolve(node.value);
-    return typeof value === "number" && Number.isFinite(value) ? value : null;
-  }
-  if (node.type === "unary") {
-    const value = evaluateDrillNode(node.value, resolve);
-    return value === null ? null : (node.op === "-" ? -value : value);
-  }
-  const left = evaluateDrillNode(node.left, resolve);
-  const right = evaluateDrillNode(node.right, resolve);
-  if (left === null || right === null) return null;
-  let result;
-  switch (node.op) {
-    case "+": result = left + right; break;
-    case "-": result = left - right; break;
-    case "*": result = left * right; break;
-    case "/":
-      if (right === 0) return null;
-      result = left / right;
-      break;
-    default: return null;
-  }
-  return Number.isFinite(result) ? result : null;
-}
-
-// A small recursive-descent parser — deliberately not eval(), so a formula
-// stored in localStorage can never execute arbitrary code.
-function compileDrillFormula(source) {
-  const tokens = tokenizeDrillFormula(source);
-  if (!tokens.length) throw new Error("Write a formula first.");
-  let index = 0;
-  const refs = new Set();
-
-  function parsePrimary() {
-    const token = tokens[index];
-    if (!token) throw new Error("The formula ends too early.");
-    if (token.type === "number") {
-      index += 1;
-      return { type: "number", value: token.value };
-    }
-    if (token.type === "ref") {
-      index += 1;
-      refs.add(token.value);
-      return { type: "ref", value: token.value };
-    }
-    if (token.type === "(") {
-      index += 1;
-      const node = parseExpression();
-      if (tokens[index]?.type !== ")") throw new Error("Missing a closing ).");
-      index += 1;
-      return node;
-    }
-    throw new Error(`Unexpected “${token.type}” in the formula.`);
-  }
-
-  function parseUnary() {
-    const token = tokens[index];
-    if (token?.type === "+" || token?.type === "-") {
-      index += 1;
-      return { type: "unary", op: token.type, value: parseUnary() };
-    }
-    return parsePrimary();
-  }
-
-  function parseTerm() {
-    let node = parseUnary();
-    while (tokens[index]?.type === "*" || tokens[index]?.type === "/") {
-      const op = tokens[index].type;
-      index += 1;
-      node = { type: "binary", op, left: node, right: parseUnary() };
-    }
-    return node;
-  }
-
-  function parseExpression() {
-    let node = parseTerm();
-    while (tokens[index]?.type === "+" || tokens[index]?.type === "-") {
-      const op = tokens[index].type;
-      index += 1;
-      node = { type: "binary", op, left: node, right: parseTerm() };
-    }
-    return node;
-  }
-
-  const ast = parseExpression();
-  if (index < tokens.length) {
-    throw new Error(`Unexpected “${tokens[index].type}” after the formula.`);
-  }
-  const evaluate = (resolve) => evaluateDrillNode(ast, resolve);
-  evaluate.refs = [...refs];
-  return evaluate;
-}
-
-function drillFormulaFunction(source) {
-  const formula = String(source ?? "").trim();
-  if (!formula) return null;
-  if (drillFormulaCache.has(formula)) return drillFormulaCache.get(formula);
-  let compiled = null;
-  try { compiled = compileDrillFormula(formula); } catch { compiled = null; }
-  drillFormulaCache.set(formula, compiled);
-  return compiled;
-}
-
-function drillFormulaLookup(cells, root) {
-  const refs = drillNumericRefs(root);
-  return (name) => {
-    const key = refs.get(String(name ?? "").trim().toLowerCase());
-    if (!key || !cells) return null;
-    const value = cells[key];
-    return typeof value === "number" && Number.isFinite(value) ? value : null;
-  };
-}
-
-function drillCustomValue(column, cells) {
-  const compiled = drillFormulaFunction(column.formula);
-  if (!compiled) return null;
-  try {
-    return compiled(drillFormulaLookup(cells, drillTreeState.children.get("root")));
-  } catch {
-    return null;
-  }
-}
-
-function drillCustomDecimals(column) {
-  const value = Number(column?.decimals);
-  return Number.isInteger(value) ? Math.max(0, Math.min(4, value)) : 2;
-}
-
-function formatDrillCustomValue(value, column) {
-  if (value === null || value === undefined || !Number.isFinite(value)) return "—";
-  if (column.fmt === "int") return drillInteger.format(Math.round(value));
-  const scaled = column.fmt === "tys" ? value / 1000 : value;
-  const decimals = drillCustomDecimals(column);
-  if (!drillDecimalFormatters.has(decimals)) {
-    drillDecimalFormatters.set(decimals, new Intl.NumberFormat(numberLocale, {
-      minimumFractionDigits: decimals, maximumFractionDigits: decimals,
-    }));
-  }
-  const text = drillDecimalFormatters.get(decimals).format(scaled);
-  return column.fmt === "pct" ? `${text}%` : text;
-}
-
-function normalizeDrillCustomColumns(value) {
-  if (!Array.isArray(value)) return [];
-  const columns = [];
-  const labels = new Set();
-  const ids = new Set();
-  for (const item of value) {
-    if (!item || typeof item !== "object") continue;
-    const label = String(item.label ?? "").trim().slice(0, 42);
-    const formula = String(item.formula ?? "").trim().slice(0, 200);
-    if (!label || !formula || labels.has(label.toLowerCase())) continue;
-    if (!drillFormulaFunction(formula)) continue;
-    const fmt = DRILL_CUSTOM_FORMATS.has(item.fmt) ? item.fmt : "num";
-    const decimals = Number(item.decimals);
-    let id = typeof item.id === "string" && /^custom_[A-Za-z0-9_]+$/.test(item.id)
-      ? item.id : drillCustomId();
-    while (ids.has(id)) id = drillCustomId();
-    columns.push({
-      id, label, formula, fmt,
-      decimals: Number.isInteger(decimals) ? Math.max(0, Math.min(4, decimals)) : 2,
-    });
-    labels.add(label.toLowerCase());
-    ids.add(id);
-    if (columns.length >= DRILL_CUSTOM_LIMIT) break;
-  }
-  return columns;
-}
-
 
 function drillTreeParams(level, parent) {
   const params = new URLSearchParams();
@@ -1944,7 +1749,7 @@ function hierarchyExportUrl(fmt, layout) {
       freeze_columns: drillTreeState.flatFreezeColumns,
       freeze_count: drillTreeState.flatFreezeCount,
       search: drillTreeState.query,
-    });
+    }, drillColumns());
   }
   return `/api/hierarchy-drill/export/${fmt}?${params}`;
 }
@@ -2004,353 +1809,6 @@ function setDrillDensity(density) {
     // tree; expand once so the same query has something to filter.
     void expandDrillAll();
   }
-}
-
-/* ------------------------------------------ custom column form (UI only) */
-
-function populateDrillColumnInsert() {
-  const select = $("dcf-insert");
-  if (!select) return;
-  const options = ['<option value="">Choose…</option>'];
-  for (const choice of drillFormulaColumnChoices()) {
-    options.push(`<option value="${escAttr(choice.label)}">${escAttr(choice.label)}</option>`);
-  }
-  select.innerHTML = options.join("");
-}
-
-function insertDrillColumnRef(name) {
-  const input = $("dcf-formula");
-  if (!input || !name) return;
-  const start = input.selectionStart ?? input.value.length;
-  const end = input.selectionEnd ?? start;
-  const token = `[${name}]`;
-  input.value = input.value.slice(0, start) + token + input.value.slice(end);
-  input.focus();
-  input.setSelectionRange(start + token.length, start + token.length);
-  hideDrillSuggest();
-  updateDrillColumnPreview();
-}
-
-/* Type "[" in the formula box and the numeric columns become a picker. */
-
-let drillSuggestState = {
-  open: false, items: [], index: 0, query: "", start: 0, end: 0,
-};
-
-function drillFormulaColumnChoices() {
-  const root = drillTreeState.children.get("root");
-  const seen = new Set();
-  const choices = [];
-  const source = [
-    ...(root?.columns || []),
-    ...DRILL_EXTRA_COLUMNS,
-  ];
-  for (const column of source) {
-    if (!["eur", "int", "pct", "dec"].includes(column.fmt)) continue;
-    if (seen.has(column.label.toLowerCase())) continue;
-    seen.add(column.label.toLowerCase());
-    choices.push({ label: column.label, key: column.key });
-  }
-  if (!seen.has("progress")) choices.push({ label: "Progress", key: "progress" });
-  return choices;
-}
-
-function drillFormulaSuggestContext() {
-  const input = $("dcf-formula");
-  if (!input || $("drill-column-form")?.hidden) return null;
-  const caret = input.selectionStart ?? input.value.length;
-  const before = input.value.slice(0, caret);
-  const open = before.lastIndexOf("[");
-  if (open === -1) return null;
-  if (before.indexOf("]", open) !== -1) return null;
-  const close = input.value.indexOf("]", caret);
-  const end = close === -1 ? caret : close + 1;
-  const query = input.value.slice(open + 1, close === -1 ? caret : close);
-  if (/[+\-*/()\[\]]/.test(query)) return null;
-  return { start: open, end, query: query.trim() };
-}
-
-function hideDrillSuggest() {
-  const box = $("dcf-suggest");
-  if (box) {
-    box.hidden = true;
-    box.innerHTML = "";
-  }
-  drillSuggestState = {
-    open: false, items: [], index: 0, query: "", start: 0, end: 0,
-  };
-}
-
-function updateDrillSuggest() {
-  const box = $("dcf-suggest");
-  if (!box) return;
-  const context = drillFormulaSuggestContext();
-  if (!context) {
-    hideDrillSuggest();
-    return;
-  }
-  const query = context.query.toLowerCase();
-  const items = drillFormulaColumnChoices().filter((choice) => !query
-    || choice.label.toLowerCase().includes(query)
-    || choice.key.toLowerCase().includes(query));
-  const sameQuery = drillSuggestState.open
-    && drillSuggestState.query === query;
-  const index = sameQuery
-    ? Math.min(drillSuggestState.index, Math.max(0, items.length - 1)) : 0;
-  drillSuggestState = {
-    open: true, items, index, query,
-    start: context.start, end: context.end,
-  };
-  box.innerHTML = "";
-  if (!items.length) {
-    const empty = document.createElement("div");
-    empty.className = "dcf-suggest-empty";
-    empty.textContent = "No matching numeric column.";
-    box.appendChild(empty);
-    box.hidden = false;
-    return;
-  }
-  items.forEach((item, itemIndex) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "dcf-suggest-item"
-      + (itemIndex === index ? " is-active" : "");
-    button.setAttribute("role", "option");
-    button.setAttribute("aria-selected", String(itemIndex === index));
-    const label = document.createElement("span");
-    label.textContent = item.label;
-    const key = document.createElement("small");
-    key.textContent = item.key;
-    button.append(label, key);
-    button.addEventListener("mousedown", (event) => event.preventDefault());
-    button.addEventListener("click", (event) => {
-      event.preventDefault();
-      applyDrillSuggest(itemIndex);
-    });
-    box.appendChild(button);
-  });
-  box.hidden = false;
-}
-
-function moveDrillSuggest(delta) {
-  const box = $("dcf-suggest");
-  if (!box || box.hidden || !drillSuggestState.items.length) return;
-  const count = drillSuggestState.items.length;
-  drillSuggestState.index = (drillSuggestState.index + delta + count) % count;
-  const items = [...box.querySelectorAll(".dcf-suggest-item")];
-  items.forEach((item, index) => {
-    const active = index === drillSuggestState.index;
-    item.classList.toggle("is-active", active);
-    item.setAttribute("aria-selected", String(active));
-  });
-  items[drillSuggestState.index]?.scrollIntoView({ block: "nearest" });
-}
-
-function applyDrillSuggest(index) {
-  const item = drillSuggestState.items[index];
-  const input = $("dcf-formula");
-  if (!item || !input) return;
-  const before = input.value.slice(0, drillSuggestState.start);
-  const after = input.value.slice(drillSuggestState.end);
-  const token = `[${item.label}]`;
-  input.value = before + token + after;
-  const caret = before.length + token.length;
-  input.focus();
-  input.setSelectionRange(caret, caret);
-  hideDrillSuggest();
-  updateDrillColumnPreview();
-}
-
-function handleDrillFormulaKeydown(event) {
-  const box = $("dcf-suggest");
-  const open = Boolean(box && !box.hidden && drillSuggestState.open);
-  if (!open) return;
-  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-    event.preventDefault();
-    moveDrillSuggest(event.key === "ArrowDown" ? 1 : -1);
-  } else if (event.key === "Enter" || event.key === "Tab") {
-    if (!drillSuggestState.items.length) return;
-    event.preventDefault();
-    event.stopPropagation();
-    applyDrillSuggest(drillSuggestState.index);
-  } else if (event.key === "Escape") {
-    event.preventDefault();
-    event.stopPropagation();
-    hideDrillSuggest();
-  }
-}
-
-
-function updateDrillColumnPreview() {
-  const formulaInput = $("dcf-formula");
-  const preview = $("dcf-preview");
-  if (!formulaInput || !preview) return;
-  preview.classList.remove("is-invalid");
-  const formula = formulaInput.value.trim();
-  if (!formula) { preview.textContent = ""; return; }
-  const compiled = drillFormulaFunction(formula);
-  if (!compiled) {
-    preview.textContent = "Formula is not complete yet.";
-    preview.classList.add("is-invalid");
-    return;
-  }
-  const root = drillTreeState.children.get("root");
-  if (!root) { preview.textContent = "Load the hierarchy to preview."; return; }
-  const refs = drillNumericRefs(root);
-  const unknown = (compiled.refs || [])
-    .filter((name) => !refs.has(name.trim().toLowerCase()));
-  if (unknown.length) {
-    preview.textContent = `Unknown column: ${unknown.join(", ")}`;
-    preview.classList.add("is-invalid");
-    return;
-  }
-  const first = root.rows?.[0] || root.total;
-  const cells = first?.cells || root.total?.cells;
-  if (!cells) { preview.textContent = ""; return; }
-  const sample = {
-    fmt: $("dcf-fmt")?.value || "num",
-    decimals: Number($("dcf-decimals")?.value ?? 2),
-  };
-  const value = compiled(drillFormulaLookup(cells, root));
-  preview.textContent = `Preview · ${first.name || "Total"}: `
-    + formatDrillCustomValue(value, sample);
-}
-
-function submitDrillCustomColumn(event) {
-  event.preventDefault();
-  const error = $("dcf-error");
-  const fail = (message) => {
-    if (error) {
-      error.hidden = false;
-      error.textContent = message;
-    }
-  };
-  if (error) { error.hidden = true; error.textContent = ""; }
-  const label = String($("dcf-label")?.value ?? "").trim();
-  const formula = String($("dcf-formula")?.value ?? "").trim();
-  const fmt = DRILL_CUSTOM_FORMATS.has($("dcf-fmt")?.value)
-    ? $("dcf-fmt").value : "num";
-  const decimalsValue = Number($("dcf-decimals")?.value ?? 2);
-  const decimals = Number.isInteger(decimalsValue)
-    ? Math.max(0, Math.min(4, decimalsValue)) : 2;
-  if (!label) return fail("Give the column a name.");
-  if (label.length > 42) return fail("Keep the name to 42 characters or fewer.");
-  if (!formula) return fail("Write a formula, for example [Booked] / [Plan].");
-  if (drillTreeState.customColumns.length >= DRILL_CUSTOM_LIMIT) {
-    return fail(`The table supports up to ${DRILL_CUSTOM_LIMIT} custom columns.`);
-  }
-  if (drillTreeState.customColumns.some(
-    (column) => column.label.toLowerCase() === label.toLowerCase())) {
-    return fail(`A column named “${label}” already exists.`);
-  }
-  let compiled;
-  try {
-    compiled = compileDrillFormula(formula);
-  } catch (err) {
-    return fail(err.message);
-  }
-  const root = drillTreeState.children.get("root");
-  if (!root) return fail("The hierarchy is still loading.");
-  const refs = drillNumericRefs(root);
-  const unknown = (compiled.refs || [])
-    .filter((name) => !refs.has(name.trim().toLowerCase()));
-  if (unknown.length) {
-    return fail(`Unknown column: ${unknown.join(", ")}. Use the names from ` +
-      "the header, for example [Booked], [Plan], [Attainment].");
-  }
-  const custom = {
-    id: drillCustomId(),
-    label,
-    formula,
-    fmt,
-    decimals,
-  };
-  drillTreeState.customColumns.push(custom);
-  persistUiState();
-  setDrillColumnForm(false);
-  resetDrillColumnForm();
-  renderDrillTable();
-  document.querySelector(`th[data-column-key="${custom.id}"]`)
-    ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  showToast(`Added column “${label}”.`, { type: "success" });
-  return undefined;
-}
-
-function removeDrillCustomColumn(id) {
-  const column = drillTreeState.customColumns.find((item) => item.id === id);
-  if (!column) return;
-  drillTreeState.customColumns = drillTreeState.customColumns
-    .filter((item) => item.id !== id);
-  if (drillTreeState.sort.key === id) {
-    drillTreeState.sort = { key: "amount", dir: -1 };
-  }
-  persistUiState();
-  renderDrillTable();
-  showToast(`Removed column “${column.label}”.`);
-}
-
-function setDrillColumnForm(open) {
-  const form = $("drill-column-form");
-  const button = $("drill-add-column");
-  if (!form || !button) return;
-  form.hidden = !open;
-  button.setAttribute("aria-expanded", String(open));
-  if (open) {
-    populateDrillColumnInsert();
-    const error = $("dcf-error");
-    if (error) { error.hidden = true; error.textContent = ""; }
-    updateDrillColumnPreview();
-    $("dcf-label")?.focus();
-  }
-  hideDrillSuggest();
-}
-
-function resetDrillColumnForm() {
-  if ($("dcf-label")) $("dcf-label").value = "";
-  if ($("dcf-formula")) $("dcf-formula").value = "";
-  if ($("dcf-fmt")) $("dcf-fmt").value = "num";
-  if ($("dcf-decimals")) $("dcf-decimals").value = "2";
-  const error = $("dcf-error");
-  if (error) { error.hidden = true; error.textContent = ""; }
-  const preview = $("dcf-preview");
-  if (preview) { preview.textContent = ""; preview.classList.remove("is-invalid"); }
-}
-
-function wireDrillColumnForm() {
-  const form = $("drill-column-form");
-  const button = $("drill-add-column");
-  if (!form || !button) return;
-  button.addEventListener("click", () => setDrillColumnForm(form.hidden));
-  $("dcf-cancel")?.addEventListener("click", () => {
-    setDrillColumnForm(false);
-    button.focus();
-  });
-  $("dcf-formula")?.addEventListener("input", () => {
-    updateDrillColumnPreview();
-    updateDrillSuggest();
-  });
-  const formulaInput = $("dcf-formula");
-  formulaInput?.addEventListener("keydown", handleDrillFormulaKeydown);
-  formulaInput?.addEventListener("click", updateDrillSuggest);
-  formulaInput?.addEventListener("keyup", (event) => {
-    if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
-      updateDrillSuggest();
-    }
-  });
-  formulaInput?.addEventListener("blur", hideDrillSuggest);
-  $("dcf-fmt")?.addEventListener("change", updateDrillColumnPreview);
-  $("dcf-decimals")?.addEventListener("change", updateDrillColumnPreview);
-  $("dcf-insert")?.addEventListener("change", (event) => {
-    insertDrillColumnRef(event.target.value);
-    event.target.value = "";
-  });
-  form.addEventListener("submit", submitDrillCustomColumn);
-  form.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    setDrillColumnForm(false);
-    button.focus();
-  });
 }
 
 function drillTableElement() {
@@ -2427,12 +1885,7 @@ function jumpDrillSelectionToEdge(deltaRow, deltaCol, extend = false) {
 }
 
 function drillColumns() {
-  const root = drillTreeState.children.get("root");
-  return [
-    ...(root?.columns || []),
-    ...DRILL_EXTRA_COLUMNS,
-    ...drillCustomColumnSpecs(),
-  ];
+  return [...drillBaseColumns(), ...drillCustomColumnSpecs()];
 }
 
 function drillFlatFilterBarConfig() {
@@ -2837,57 +2290,9 @@ async function loadHierarchyDrillPage() {
       autoExpandWrapId: "drill-auto-wrap",
       placeholder: "Find a region, branch or advisor",
       ariaLabel: "Filter hierarchy",
-      extra: `<button class="btn small" id="drill-add-column" type="button"
-        aria-expanded="false" aria-controls="drill-column-form"
-        title="Add a column calculated in this browser">+ Column</button>`,
+      extra: renderColumnButton("drill"),
     })}
-    <form class="drill-column-form" id="drill-column-form"
-      aria-label="Add a custom column" hidden>
-      <div class="dcf-field dcf-name">
-        <label for="dcf-label">Column name</label>
-        <input id="dcf-label" maxlength="42" autocomplete="off" placeholder="Booked per plan">
-      </div>
-      <div class="dcf-field dcf-formula">
-        <label for="dcf-formula">Formula</label>
-        <input id="dcf-formula" maxlength="200" autocomplete="off" spellcheck="false"
-          placeholder="[Booked] / [Plan] * 100">
-        <div class="dcf-suggest" id="dcf-suggest" role="listbox"
-          aria-label="Available columns" hidden></div>
-      </div>
-      <div class="dcf-field">
-        <label for="dcf-insert">Insert column</label>
-        <select id="dcf-insert"><option value="">Choose…</option></select>
-      </div>
-      <div class="dcf-field">
-        <label for="dcf-fmt">Format</label>
-        <select id="dcf-fmt">
-          <option value="num">Number</option>
-          <option value="pct">Percent</option>
-          <option value="eur">EUR</option>
-          <option value="int">Integer</option>
-          <option value="tys">Thousands (tys, ÷ 1000)</option>
-        </select>
-      </div>
-      <div class="dcf-field dcf-dec">
-        <label for="dcf-decimals">Decimals</label>
-        <select id="dcf-decimals">
-          <option value="0">0</option><option value="1">1</option>
-          <option value="2" selected>2</option><option value="3">3</option>
-          <option value="4">4</option>
-        </select>
-      </div>
-      <div class="dcf-actions">
-        <button class="btn small" type="button" id="dcf-cancel">Cancel</button>
-        <button class="btn small primary" type="submit" id="dcf-submit">Add column</button>
-      </div>
-      <div class="dcf-help">Arithmetic on numeric columns:
-        <code>+ − × ÷ ( )</code>. Type <code>[</code> to pick a column, or use
-        Insert column. Example: <code>[Booked] / [Plan] * 100</code> with format
-        Percent. Calculated in this browser — the XLSB exports keep the
-        standard server columns.</div>
-      <div class="dcf-preview" id="dcf-preview" aria-live="polite"></div>
-      <div class="dcf-error" id="dcf-error" role="alert" hidden></div>
-    </form>
+    ${renderCustomColumnForm("drill")}
     <div class="table-wrap dgrid-wrap" id="dgrid"></div>
     <footer class="drill-legend" aria-label="How to read this table">
       <div class="drill-legend-head">
@@ -2925,7 +2330,7 @@ async function loadHierarchyDrillPage() {
   syncDrillDensityButtons();
   ensureDrillDocumentListeners();
   wireDrillMenu();
-  wireDrillColumnForm();
+  drillCustom.mount();
   wireDrillInteractions();
   drillFlatPrefs.mount(document.querySelector("#custom-page .drill-toolbar"));
   drillFlatPrefs.setVisible(drillTreeState.density === "flat");
@@ -3376,7 +2781,7 @@ function buildDrillHeaderCell(column) {
     remove.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      removeDrillCustomColumn(column.id);
+      drillCustom.remove(column.id);
     });
     th.appendChild(remove);
   }

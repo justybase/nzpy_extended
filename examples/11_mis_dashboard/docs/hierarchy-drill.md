@@ -222,6 +222,13 @@ unchanged.
   blank rather than an error.
 - Up to eight custom columns are kept in `mis.ui.state.v1`, alongside the density
   and the other UI preferences. They survive reloads but never leave the browser.
+- Every product report (`product_drill`, `product_matrix`, `product_nested`)
+  has the same `+ Column` control. Its columns are stored per report under
+  `mis.flatCustom.v1:<report>`, so a formula added to the product drill does not
+  appear in the matrices. The shared engine lives in `static/grid-mechanics.js`.
+- Custom values are display and copy only; filters, value lists and Flat sorting
+  read the same computed number. Saved Flat layouts, share links and XLSB export
+  links skip custom keys, so the server layout contract stays valid.
 - XLSB exports keep the standard server columns; custom columns are a
   browser-only aid. Removing a custom column uses the `×` next to its header label.
 

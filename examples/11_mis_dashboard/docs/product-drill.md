@@ -89,6 +89,12 @@ aggregation, instead of one request per region and branch (47 on the demo
 warehouse). Collapse all cancels it and aborts the pending request. The plain
 product drill still expands in bounded batches.
 
+Region-rooted product pages share the hierarchy drill's **Auto-expand**
+preference. The matrix responses carry the same optional `default_expansion`
+policy (resolved through the region dimension), and a regional head sees their
+own region open on the first load. The checkbox is remembered per report in
+`localStorage`; the product drill starts at groups, so it stays hidden there.
+
 ### Nested detail and the three-row header
 
 `detail=subgroup` keeps the same organization rows but returns one `sg_*`

@@ -130,13 +130,45 @@ function flatExportLayout(state) {
   };
 }
 
-function flatAppendLayout(params, state) {
+function flatAppendLayout(params, state, columns = null) {
   if (!params) return params;
-  const layout = flatExportLayout(state);
+  const layout = flatExportLayout(
+    columns ? flatServerLayout(state, columns) : state);
   if (!layout) return params;
   params.set("flat", flatEncodeLayout(layout));
   if (state.search) params.set("flat_q", String(state.search).slice(0, 200));
   return params;
+}
+
+// Export links and saved-layout payloads only carry columns the server knows.
+// Browser-only custom columns are dropped, together with any filter, sort or
+// width that references them, so the export still validates against the report
+// schema instead of returning 422 for an unknown key.
+function flatServerLayout(state, columns) {
+  if (!state || !Array.isArray(columns) || !columns.length) return state;
+  // Keep only columns the export server knows about. A removed custom column
+  // can still linger in the saved order, filters or widths; dropping anything
+  // outside the current server column set keeps the payload valid.
+  const known = new Set(columns.filter((column) => !column.custom)
+    .map((column) => String(column.key)));
+  const keep = (key) => known.has(String(key));
+  const filters = {};
+  Object.keys(state.filters || {}).forEach((key) => {
+    if (keep(key)) filters[key] = state.filters[key];
+  });
+  const widths = {};
+  Object.keys(state.column_widths || {}).forEach((key) => {
+    if (keep(key)) widths[key] = state.column_widths[key];
+  });
+  return {
+    ...state,
+    column_order: (state.column_order || []).filter(keep),
+    filters,
+    sorts: (state.sorts || []).filter((entry) => entry && keep(entry.key)),
+    sort: state.sort && keep(state.sort.key) ? state.sort : null,
+    column_widths: widths,
+    hidden_columns: (state.hidden_columns || []).filter(keep),
+  };
 }
 
 // Sort arrow for a multi-key sort: the primary key keeps the familiar ▲/▼,
@@ -1494,7 +1526,8 @@ class FlatColumnTools {
   matchesPrepared(row, column, prepared) {
     if (!prepared) return true;
     const raw = this.value(row, column);
-    const display = String(this.options.format?.(raw, column.fmt) ?? raw ?? "");
+    const display = String(this.options.format?.(raw, column.fmt, column)
+      ?? raw ?? "");
     const query = prepared.query;
     // A blank is an empty rendered cell. A null cell renders as an em dash and
     // is therefore a normal value in the list, exactly like the server twin.
@@ -1606,7 +1639,7 @@ class FlatColumnTools {
     rows.forEach((row) => {
       const raw = this.value(row, column);
       const display = String(
-        this.options.format?.(raw, column.fmt) ?? raw ?? "");
+        this.options.format?.(raw, column.fmt, column) ?? raw ?? "");
       if (!values.has(display)) values.set(display, raw);
       counts.set(display, (counts.get(display) || 0) + 1);
     });
@@ -2830,7 +2863,8 @@ class FlatPreferences {
       if (state.attribution) params.set("attribution", state.attribution);
     }
     params.set("flat_page", this.report);
-    params.set("flat", flatEncodeLayout(flatExportLayout(this.state())));
+    params.set("flat", flatEncodeLayout(flatExportLayout(
+      flatServerLayout(this.state(), this.options.getColumns?.() || []))));
     params.set("density", "flat");
     return `${window.location.origin}${window.location.pathname}?${params}`;
   }
@@ -3587,7 +3621,7 @@ function bindFlatState(state, hooks = {}) {
     // the previous filter, so a deselected value can always be restored.
     getRows: () => hooks.sourceRows?.() || [],
     valueFor: hooks.valueFor,
-    format: (value, fmt) => hooks.format?.(value, fmt),
+    format: (value, fmt, column) => hooks.format?.(value, fmt, column),
     onChange: () => {
       markDirty();
       hooks.export?.();
@@ -3607,7 +3641,10 @@ function bindFlatState(state, hooks = {}) {
 
   prefs = new FlatPreferences({
     report: hooks.report || state.id,
-    getState: () => ({
+    getColumns: () => hooks.getColumns?.() || [],
+    // Saved layouts and share links only serialize columns the server knows;
+    // browser-only custom columns must not leak into the layout payload.
+    getState: () => flatServerLayout({
       column_order: state.flatColumnOrder,
       filters: state.flatColumnFilters,
       sort: state.sort,
@@ -3618,7 +3655,7 @@ function bindFlatState(state, hooks = {}) {
       freeze_columns: state.flatFreezeColumns,
       freeze_count: state.flatFreezeCount,
       panel: state.flatPanel,
-    }),
+    }, hooks.getColumns?.() || []),
     // `freeze_columns` is the pre-count layout flag; only the count is writable
     // now, and it drives the legacy flag so old links keep opening.
     setFreeze: (count, legacy) => {
@@ -3654,4 +3691,731 @@ function bindFlatState(state, hooks = {}) {
   });
 
   return { tools, prefs, displayColumns, displayKeys };
+}
+
+/* ------------------------------ custom (browser-only) columns ------------ */
+
+// A custom column is a formula evaluated against the numeric cells already on
+// the page. These columns never reach the API (the Flat layout payload and the
+// export links intentionally omit them), so adding or removing one is instant
+// and cannot invalidate a server aggregation. Clipboard copy includes them.
+const FLAT_CUSTOM_LIMIT = 8;
+const FLAT_CUSTOM_FORMATS = new Set(["num", "pct", "eur", "int", "tys"]);
+const customFormulaCache = new Map();
+const customDecimalFormatters = new Map();
+
+function customColumnId() {
+  return `custom_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function tokenizeCustomFormula(source) {
+  const text = String(source ?? "")
+    .replace(/[×✕]/g, "*")
+    .replace(/[÷]/g, "/")
+    .replace(/[−–—]/g, "-");
+  const tokens = [];
+  let index = 0;
+  while (index < text.length) {
+    const char = text[index];
+    if (/\s/.test(char)) { index += 1; continue; }
+    if (/[0-9.]/.test(char)) {
+      const match = /^(?:\d+(?:\.\d*)?|\.\d+)/.exec(text.slice(index));
+      if (!match) {
+        throw new Error(`Unexpected number near “${text.slice(index, index + 8)}”.`);
+      }
+      tokens.push({ type: "number", value: Number(match[0]) });
+      index += match[0].length;
+      continue;
+    }
+    if (char === "[") {
+      const end = text.indexOf("]", index + 1);
+      if (end === -1) throw new Error("Close the column name with ].");
+      const name = text.slice(index + 1, end).trim();
+      if (!name) throw new Error("A column reference cannot be empty.");
+      tokens.push({ type: "ref", value: name });
+      index = end + 1;
+      continue;
+    }
+    if (/[A-Za-z_]/.test(char)) {
+      const match = /^[A-Za-z_][A-Za-z0-9_]*/.exec(text.slice(index));
+      tokens.push({ type: "ref", value: match[0] });
+      index += match[0].length;
+      continue;
+    }
+    if ("+-*/()".includes(char)) {
+      tokens.push({ type: char });
+      index += 1;
+      continue;
+    }
+    throw new Error(`Unexpected character “${char}”. Use numbers, column names, `
+      + "+, −, ×, ÷ and ( ).");
+  }
+  return tokens;
+}
+
+function evaluateCustomNode(node, resolve) {
+  if (node.type === "number") return node.value;
+  if (node.type === "ref") {
+    const value = resolve(node.value);
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  }
+  if (node.type === "unary") {
+    const value = evaluateCustomNode(node.value, resolve);
+    return value === null ? null : (node.op === "-" ? -value : value);
+  }
+  const left = evaluateCustomNode(node.left, resolve);
+  const right = evaluateCustomNode(node.right, resolve);
+  if (left === null || right === null) return null;
+  let result;
+  switch (node.op) {
+    case "+": result = left + right; break;
+    case "-": result = left - right; break;
+    case "*": result = left * right; break;
+    case "/":
+      if (right === 0) return null;
+      result = left / right;
+      break;
+    default: return null;
+  }
+  return Number.isFinite(result) ? result : null;
+}
+
+// A small recursive-descent parser — deliberately not eval(), so a formula
+// stored in localStorage can never execute arbitrary code.
+function compileCustomFormula(source) {
+  const tokens = tokenizeCustomFormula(source);
+  if (!tokens.length) throw new Error("Write a formula first.");
+  let index = 0;
+  const refs = new Set();
+
+  function parsePrimary() {
+    const token = tokens[index];
+    if (!token) throw new Error("The formula ends too early.");
+    if (token.type === "number") {
+      index += 1;
+      return { type: "number", value: token.value };
+    }
+    if (token.type === "ref") {
+      index += 1;
+      refs.add(token.value);
+      return { type: "ref", value: token.value };
+    }
+    if (token.type === "(") {
+      index += 1;
+      const node = parseExpression();
+      if (tokens[index]?.type !== ")") throw new Error("Missing a closing ).");
+      index += 1;
+      return node;
+    }
+    throw new Error(`Unexpected “${token.type}” in the formula.`);
+  }
+
+  function parseUnary() {
+    const token = tokens[index];
+    if (token?.type === "+" || token?.type === "-") {
+      index += 1;
+      return { type: "unary", op: token.type, value: parseUnary() };
+    }
+    return parsePrimary();
+  }
+
+  function parseTerm() {
+    let node = parseUnary();
+    while (tokens[index]?.type === "*" || tokens[index]?.type === "/") {
+      const op = tokens[index].type;
+      index += 1;
+      node = { type: "binary", op, left: node, right: parseUnary() };
+    }
+    return node;
+  }
+
+  function parseExpression() {
+    let node = parseTerm();
+    while (tokens[index]?.type === "+" || tokens[index]?.type === "-") {
+      const op = tokens[index].type;
+      index += 1;
+      node = { type: "binary", op, left: node, right: parseTerm() };
+    }
+    return node;
+  }
+
+  const ast = parseExpression();
+  if (index < tokens.length) {
+    throw new Error(`Unexpected “${tokens[index].type}” after the formula.`);
+  }
+  const evaluate = (resolve) => evaluateCustomNode(ast, resolve);
+  evaluate.refs = [...refs];
+  return evaluate;
+}
+
+function customFormulaFunction(source) {
+  const formula = String(source ?? "").trim();
+  if (!formula) return null;
+  if (customFormulaCache.has(formula)) return customFormulaCache.get(formula);
+  let compiled = null;
+  try { compiled = compileCustomFormula(formula); } catch { compiled = null; }
+  customFormulaCache.set(formula, compiled);
+  return compiled;
+}
+
+// Column references accept the header label, the key, and the EUR spellings
+// ("Booked (€)", "[Booked]" ...). The Progress gauge reuses attainment, so its
+// toolbar name resolves to that cell.
+function customNumericRefs(columns, options = {}) {
+  const refs = new Map();
+  const register = (alias, key) => {
+    const name = String(alias ?? "").trim().toLowerCase();
+    if (name) refs.set(name, key);
+  };
+  for (const column of [...columns, ...(options.extra || [])]) {
+    if (!["eur", "int", "pct", "dec"].includes(column.fmt)) continue;
+    register(column.label, column.key);
+    register(column.key, column.key);
+    if (column.fmt === "eur") {
+      register(`${column.label} (€)`, column.key);
+      register(`${column.label} (EUR)`, column.key);
+    }
+  }
+  if (options.progress) register("progress", "attainment");
+  return refs;
+}
+
+function customFormulaLookup(cells, refs) {
+  return (name) => {
+    const key = refs.get(String(name ?? "").trim().toLowerCase());
+    if (!key || !cells) return null;
+    const value = cells[key];
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  };
+}
+
+function customColumnValue(column, cells, refs) {
+  const compiled = customFormulaFunction(column.formula);
+  if (!compiled || !cells) return null;
+  try {
+    return compiled(customFormulaLookup(cells, refs));
+  } catch {
+    return null;
+  }
+}
+
+function customColumnDecimals(column) {
+  const value = Number(column?.decimals);
+  return Number.isInteger(value) ? Math.max(0, Math.min(4, value)) : 2;
+}
+
+function formatCustomColumnValue(value, column) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "—";
+  const locale = typeof numberLocale === "string" ? numberLocale : undefined;
+  if (column.fmt === "int") {
+    return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 })
+      .format(Math.round(value));
+  }
+  const scaled = column.fmt === "tys" ? value / 1000 : value;
+  const decimals = customColumnDecimals(column);
+  const cacheKey = `${locale || ""}|${decimals}`;
+  if (!customDecimalFormatters.has(cacheKey)) {
+    customDecimalFormatters.set(cacheKey, new Intl.NumberFormat(locale, {
+      minimumFractionDigits: decimals, maximumFractionDigits: decimals,
+    }));
+  }
+  const text = customDecimalFormatters.get(cacheKey).format(scaled);
+  return column.fmt === "pct" ? `${text}%` : text;
+}
+
+function normalizeCustomColumns(value) {
+  if (!Array.isArray(value)) return [];
+  const columns = [];
+  const labels = new Set();
+  const ids = new Set();
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const label = String(item.label ?? "").trim().slice(0, 42);
+    const formula = String(item.formula ?? "").trim().slice(0, 200);
+    if (!label || !formula || labels.has(label.toLowerCase())) continue;
+    if (!customFormulaFunction(formula)) continue;
+    const fmt = FLAT_CUSTOM_FORMATS.has(item.fmt) ? item.fmt : "num";
+    const decimals = Number(item.decimals);
+    let id = typeof item.id === "string" && /^custom_[A-Za-z0-9_]+$/.test(item.id)
+      ? item.id : customColumnId();
+    while (ids.has(id)) id = customColumnId();
+    columns.push({
+      id, label, formula, fmt,
+      decimals: Number.isInteger(decimals) ? Math.max(0, Math.min(4, decimals)) : 2,
+    });
+    labels.add(label.toLowerCase());
+    ids.add(id);
+    if (columns.length >= FLAT_CUSTOM_LIMIT) break;
+  }
+  return columns;
+}
+
+function readCustomColumns(storageKey) {
+  if (!storageKey) return [];
+  try {
+    return normalizeCustomColumns(
+      JSON.parse(localStorage.getItem(storageKey) || "[]"));
+  } catch {
+    return [];
+  }
+}
+
+function writeCustomColumns(storageKey, columns) {
+  if (!storageKey) return;
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(columns));
+  } catch { /* private mode or quota */ }
+}
+
+// Toolbar and form markup live here so the drill and every product report use
+// the same fields, labels and keyboard behaviour. The prefix keeps ids unique
+// when more than one report template is present in the document.
+function renderColumnButton(prefix) {
+  return `<button class="btn small" id="${prefix}-add-column" type="button"
+    aria-expanded="false" aria-controls="${prefix}-column-form"
+    title="Add a column calculated in this browser">+ Column</button>`;
+}
+
+function renderCustomColumnForm(prefix) {
+  const id = (name) => `${prefix}-${name}`;
+  return `<form class="drill-column-form" id="${id("column-form")}"
+      aria-label="Add a custom column" hidden>
+      <div class="dcf-field dcf-name">
+        <label for="${id("dcf-label")}">Column name</label>
+        <input id="${id("dcf-label")}" maxlength="42" autocomplete="off"
+          placeholder="Booked per plan">
+      </div>
+      <div class="dcf-field dcf-formula">
+        <label for="${id("dcf-formula")}">Formula</label>
+        <input id="${id("dcf-formula")}" maxlength="200" autocomplete="off"
+          spellcheck="false" placeholder="[Booked] / [Plan] * 100">
+        <div class="dcf-suggest" id="${id("dcf-suggest")}" role="listbox"
+          aria-label="Available columns" hidden></div>
+      </div>
+      <div class="dcf-field">
+        <label for="${id("dcf-insert")}">Insert column</label>
+        <select id="${id("dcf-insert")}"><option value="">Choose…</option></select>
+      </div>
+      <div class="dcf-field">
+        <label for="${id("dcf-fmt")}">Format</label>
+        <select id="${id("dcf-fmt")}">
+          <option value="num">Number</option>
+          <option value="pct">Percent</option>
+          <option value="eur">EUR</option>
+          <option value="int">Integer</option>
+          <option value="tys">Thousands (tys, ÷ 1000)</option>
+        </select>
+      </div>
+      <div class="dcf-field dcf-dec">
+        <label for="${id("dcf-decimals")}">Decimals</label>
+        <select id="${id("dcf-decimals")}">
+          <option value="0">0</option><option value="1">1</option>
+          <option value="2" selected>2</option><option value="3">3</option>
+          <option value="4">4</option>
+        </select>
+      </div>
+      <div class="dcf-actions">
+        <button class="btn small" type="button" id="${id("dcf-cancel")}">Cancel</button>
+        <button class="btn small primary" type="submit" id="${id("dcf-submit")}">Add column</button>
+      </div>
+      <div class="dcf-help">Arithmetic on numeric columns:
+        <code>+ − × ÷ ( )</code>. Type <code>[</code> to pick a column, or use
+        Insert column. Example: <code>[Booked] / [Plan] * 100</code> with format
+        Percent. Calculated in this browser — the XLSB exports keep the
+        standard server columns.</div>
+      <div class="dcf-preview" id="${id("dcf-preview")}" aria-live="polite"></div>
+      <div class="dcf-error" id="${id("dcf-error")}" role="alert" hidden></div>
+    </form>`;
+}
+
+/* One custom-column controller per report.
+ *
+ * The owner keeps the raw spec array on its own state; this factory owns the
+ * formula parser, validation, the shared form and the add/remove flow. It only
+ * needs the base columns for references and one sample row for the preview.
+ */
+function createCustomColumns(config = {}) {
+  const prefix = config.prefix || "flat";
+  const id = (name) => `${prefix}-${name}`;
+  const limit = config.limit ?? FLAT_CUSTOM_LIMIT;
+  let cachedSource = null;
+  let cachedRefs = null;
+  let suggest = { open: false, items: [], index: 0, query: "", start: 0, end: 0 };
+
+  const el = (name) => document.getElementById(id(name));
+
+  function specs() {
+    return (config.getState?.() || []).map((column) => ({
+      ...column, key: column.id, custom: true,
+    }));
+  }
+
+  function baseColumns() {
+    return config.getColumns?.() || [];
+  }
+
+  function refs() {
+    const source = baseColumns();
+    if (source !== cachedSource) {
+      cachedSource = source;
+      cachedRefs = customNumericRefs(source, {
+        extra: config.getExtraColumns?.() || [],
+        progress: Boolean(config.hasProgress),
+      });
+    }
+    return cachedRefs;
+  }
+
+  function choices() {
+    const seen = new Set();
+    const items = [];
+    for (const column of [...baseColumns(), ...(config.getExtraColumns?.() || [])]) {
+      if (!["eur", "int", "pct", "dec"].includes(column.fmt)) continue;
+      if (seen.has(column.label.toLowerCase())) continue;
+      seen.add(column.label.toLowerCase());
+      items.push({ label: column.label, key: column.key });
+    }
+    if (config.hasProgress && !seen.has("progress")) {
+      items.push({ label: "Progress", key: "progress" });
+    }
+    return items;
+  }
+
+  function value(spec, cells) {
+    return customColumnValue(spec, cells, refs());
+  }
+
+  function format(valueToFormat, spec) {
+    return config.format
+      ? config.format(valueToFormat, spec)
+      : formatCustomColumnValue(valueToFormat, spec);
+  }
+
+  // ---- form -------------------------------------------------------------
+  function setFormError(message) {
+    const error = el("dcf-error");
+    if (!error) return;
+    error.hidden = !message;
+    error.textContent = message || "";
+  }
+
+  function populateInsert() {
+    const select = el("dcf-insert");
+    if (!select) return;
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "Choose…";
+    select.replaceChildren(placeholder);
+    for (const choice of choices()) {
+      const option = document.createElement("option");
+      option.value = choice.label;
+      option.textContent = choice.label;
+      select.appendChild(option);
+    }
+  }
+
+  function resetForm() {
+    for (const [name, value] of [["dcf-label", ""], ["dcf-formula", ""],
+      ["dcf-fmt", "num"], ["dcf-decimals", "2"]]) {
+      const field = el(name);
+      if (field) field.value = value;
+    }
+    setFormError("");
+    const preview = el("dcf-preview");
+    if (preview) {
+      preview.textContent = "";
+      preview.classList.remove("is-invalid");
+    }
+  }
+
+  function hideSuggest() {
+    const box = el("dcf-suggest");
+    if (box) {
+      box.hidden = true;
+      box.replaceChildren();
+    }
+    suggest = { open: false, items: [], index: 0, query: "", start: 0, end: 0 };
+  }
+
+  function suggestContext() {
+    const input = el("dcf-formula");
+    if (!input || el("column-form")?.hidden) return null;
+    const caret = input.selectionStart ?? input.value.length;
+    const before = input.value.slice(0, caret);
+    const open = before.lastIndexOf("[");
+    if (open === -1) return null;
+    if (before.indexOf("]", open) !== -1) return null;
+    const close = input.value.indexOf("]", caret);
+    const end = close === -1 ? caret : close + 1;
+    const query = input.value.slice(open + 1, close === -1 ? caret : close);
+    if (/[+\-*/()\[\]]/.test(query)) return null;
+    return { start: open, end, query: query.trim() };
+  }
+
+  function updateSuggest() {
+    const box = el("dcf-suggest");
+    if (!box) return;
+    const context = suggestContext();
+    if (!context) {
+      hideSuggest();
+      return;
+    }
+    const query = context.query.toLowerCase();
+    const items = choices().filter((choice) => !query
+      || choice.label.toLowerCase().includes(query)
+      || choice.key.toLowerCase().includes(query));
+    const sameQuery = suggest.open && suggest.query === query;
+    const index = sameQuery
+      ? Math.min(suggest.index, Math.max(0, items.length - 1)) : 0;
+    suggest = {
+      open: true, items, index, query,
+      start: context.start, end: context.end,
+    };
+    box.replaceChildren();
+    if (!items.length) {
+      const empty = document.createElement("div");
+      empty.className = "dcf-suggest-empty";
+      empty.textContent = "No matching numeric column.";
+      box.appendChild(empty);
+      box.hidden = false;
+      return;
+    }
+    items.forEach((item, itemIndex) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "dcf-suggest-item"
+        + (itemIndex === index ? " is-active" : "");
+      button.setAttribute("role", "option");
+      button.setAttribute("aria-selected", String(itemIndex === index));
+      const label = document.createElement("span");
+      label.textContent = item.label;
+      const key = document.createElement("small");
+      key.textContent = item.key;
+      button.append(label, key);
+      button.addEventListener("mousedown", (event) => event.preventDefault());
+      button.addEventListener("click", (event) => {
+        event.preventDefault();
+        applySuggest(itemIndex);
+      });
+      box.appendChild(button);
+    });
+    box.hidden = false;
+  }
+
+  function moveSuggest(delta) {
+    const box = el("dcf-suggest");
+    if (!box || box.hidden || !suggest.items.length) return;
+    const count = suggest.items.length;
+    suggest.index = (suggest.index + delta + count) % count;
+    const items = [...box.querySelectorAll(".dcf-suggest-item")];
+    items.forEach((item, index) => {
+      const active = index === suggest.index;
+      item.classList.toggle("is-active", active);
+      item.setAttribute("aria-selected", String(active));
+    });
+    items[suggest.index]?.scrollIntoView({ block: "nearest" });
+  }
+
+  function applySuggest(index) {
+    const item = suggest.items[index];
+    const input = el("dcf-formula");
+    if (!item || !input) return;
+    const before = input.value.slice(0, suggest.start);
+    const after = input.value.slice(suggest.end);
+    const token = `[${item.label}]`;
+    input.value = before + token + after;
+    const caret = before.length + token.length;
+    input.focus();
+    input.setSelectionRange(caret, caret);
+    hideSuggest();
+    updatePreview();
+  }
+
+  function handleFormulaKeydown(event) {
+    const box = el("dcf-suggest");
+    const open = Boolean(box && !box.hidden && suggest.open);
+    if (!open) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      moveSuggest(event.key === "ArrowDown" ? 1 : -1);
+    } else if (event.key === "Enter" || event.key === "Tab") {
+      if (!suggest.items.length) return;
+      event.preventDefault();
+      event.stopPropagation();
+      applySuggest(suggest.index);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      hideSuggest();
+    }
+  }
+
+  function insertColumnRef(name) {
+    const input = el("dcf-formula");
+    if (!input || !name) return;
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? start;
+    const token = `[${name}]`;
+    input.value = input.value.slice(0, start) + token + input.value.slice(end);
+    input.focus();
+    input.setSelectionRange(start + token.length, start + token.length);
+    hideSuggest();
+    updatePreview();
+  }
+
+  function updatePreview() {
+    const formulaInput = el("dcf-formula");
+    const preview = el("dcf-preview");
+    if (!formulaInput || !preview) return;
+    preview.classList.remove("is-invalid");
+    const formula = formulaInput.value.trim();
+    if (!formula) { preview.textContent = ""; return; }
+    const compiled = customFormulaFunction(formula);
+    if (!compiled) {
+      preview.textContent = "Formula is not complete yet.";
+      preview.classList.add("is-invalid");
+      return;
+    }
+    const sample = config.getSample?.();
+    if (!sample?.cells) {
+      preview.textContent = "Load the report to preview.";
+      return;
+    }
+    const known = refs();
+    const unknown = (compiled.refs || [])
+      .filter((name) => !known.has(name.trim().toLowerCase()));
+    if (unknown.length) {
+      preview.textContent = `Unknown column: ${unknown.join(", ")}`;
+      preview.classList.add("is-invalid");
+      return;
+    }
+    const valueToPreview = compiled(customFormulaLookup(sample.cells, known));
+    const spec = {
+      fmt: el("dcf-fmt")?.value || "num",
+      decimals: Number(el("dcf-decimals")?.value ?? 2),
+    };
+    preview.textContent = `Preview · ${sample.name || "Total"}: `
+      + formatCustomColumnValue(valueToPreview, spec);
+  }
+
+  function setOpen(open) {
+    const form = el("column-form");
+    const button = el("add-column");
+    if (!form || !button) return;
+    form.hidden = !open;
+    button.setAttribute("aria-expanded", String(open));
+    if (open) {
+      populateInsert();
+      setFormError("");
+      updatePreview();
+      el("dcf-label")?.focus();
+    }
+    hideSuggest();
+  }
+
+  function submit(event) {
+    event.preventDefault();
+    setFormError("");
+    const label = String(el("dcf-label")?.value ?? "").trim();
+    const formula = String(el("dcf-formula")?.value ?? "").trim();
+    const fmtValue = el("dcf-fmt")?.value;
+    const fmt = FLAT_CUSTOM_FORMATS.has(fmtValue) ? fmtValue : "num";
+    const decimalsValue = Number(el("dcf-decimals")?.value ?? 2);
+    const decimals = Number.isInteger(decimalsValue)
+      ? Math.max(0, Math.min(4, decimalsValue)) : 2;
+    const fail = (message) => setFormError(message);
+    if (!label) return fail("Give the column a name.");
+    if (label.length > 42) return fail("Keep the name to 42 characters or fewer.");
+    if (!formula) return fail("Write a formula, for example [Booked] / [Plan].");
+    const current = config.getState?.() || [];
+    if (current.length >= limit) {
+      return fail(`The table supports up to ${limit} custom columns.`);
+    }
+    if (current.some(
+      (column) => column.label.toLowerCase() === label.toLowerCase())) {
+      return fail(`A column named “${label}” already exists.`);
+    }
+    let compiled;
+    try {
+      compiled = compileCustomFormula(formula);
+    } catch (err) {
+      return fail(err.message);
+    }
+    if (!config.getSample?.()?.cells) return fail("The report is still loading.");
+    const known = refs();
+    const unknown = (compiled.refs || [])
+      .filter((name) => !known.has(name.trim().toLowerCase()));
+    if (unknown.length) {
+      return fail(`Unknown column: ${unknown.join(", ")}. Use the names from `
+        + "the header, for example [Booked], [Plan], [Attainment].");
+    }
+    const spec = {
+      id: customColumnId(), label, formula, fmt, decimals,
+    };
+    config.setState?.([...current, spec]);
+    setOpen(false);
+    resetForm();
+    config.onChange?.(spec);
+    document.querySelector(`th[data-col="${spec.id}"], `
+      + `th[data-column-key="${spec.id}"]`)
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (typeof showToast === "function") {
+      showToast(`Added column “${label}”.`, { type: "success" });
+    }
+    return undefined;
+  }
+
+  function remove(columnId) {
+    const current = config.getState?.() || [];
+    const column = current.find((item) => item.id === columnId);
+    if (!column) return;
+    config.setState?.(current.filter((item) => item.id !== columnId));
+    config.onRemove?.(column.id);
+    config.onChange?.(column);
+    if (typeof showToast === "function") {
+      showToast(`Removed column “${column.label}”.`);
+    }
+  }
+
+  // Wire the shared form once per rendered page. Templates are rebuilt on
+  // navigation, so the guard is per form element, not per controller.
+  function mount() {
+    const form = el("column-form");
+    const button = el("add-column");
+    if (!form || !button || form.dataset.customBound === "1") return;
+    form.dataset.customBound = "1";
+    button.addEventListener("click", () => setOpen(form.hidden));
+    el("dcf-cancel")?.addEventListener("click", () => {
+      setOpen(false);
+      button.focus();
+    });
+    el("dcf-formula")?.addEventListener("input", () => {
+      updatePreview();
+      updateSuggest();
+    });
+    const formulaInput = el("dcf-formula");
+    formulaInput?.addEventListener("keydown", handleFormulaKeydown);
+    formulaInput?.addEventListener("click", updateSuggest);
+    formulaInput?.addEventListener("keyup", (event) => {
+      if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+        updateSuggest();
+      }
+    });
+    formulaInput?.addEventListener("blur", hideSuggest);
+    el("dcf-fmt")?.addEventListener("change", updatePreview);
+    el("dcf-decimals")?.addEventListener("change", updatePreview);
+    el("dcf-insert")?.addEventListener("change", (event) => {
+      insertColumnRef(event.target.value);
+      event.target.value = "";
+    });
+    form.addEventListener("submit", submit);
+    form.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setOpen(false);
+      button.focus();
+    });
+  }
+
+  return { specs, value, format, refs, remove, mount, open: setOpen };
 }
