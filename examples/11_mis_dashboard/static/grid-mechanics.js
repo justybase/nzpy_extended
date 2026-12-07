@@ -2094,6 +2094,9 @@ function renderDensitySwitch() {
         aria-pressed="true" title="Compact rows">Compact</button>
       <button class="density-option" type="button" data-density="comfortable"
         aria-pressed="false" title="Slightly looser rows">Comfortable</button>
+      <button class="density-option" type="button" data-density="soft"
+        aria-pressed="false"
+        title="Airy rows, softer rules and no vertical grid lines">Soft</button>
       <button class="density-option" type="button" data-density="flat"
         aria-pressed="false"
         title="Excel-style sheet with row numbers, column letters and virtualised leaf rows">Flat</button>
@@ -2136,7 +2139,7 @@ function renderGridToolbar(config = {}) {
 // Returns the normalised density so owners can react without re-deriving it.
 function syncGridToolbar(toolbar, state = {}) {
   if (!toolbar) return null;
-  const density = ["comfortable", "flat"].includes(state.density)
+  const density = ["comfortable", "soft", "flat"].includes(state.density)
     ? state.density : "compact";
   const flat = density === "flat";
   toolbar.querySelectorAll(".density-option").forEach((button) => {
@@ -2172,6 +2175,10 @@ function syncGridToolbar(toolbar, state = {}) {
     const wrap = auto.closest(".drill-auto");
     if (wrap) wrap.hidden = flat || !state.autoExpand;
   }
+  // The softer surface is a card-level skin: rounded frame, roomier toolbar,
+  // zebra body. Toggle it here so every owner gets it from one place.
+  const card = toolbar.closest(".drill-report");
+  if (card) card.classList.toggle("is-soft", density === "soft");
   return { density, flat };
 }
 
@@ -2692,7 +2699,7 @@ const FLAT_LINK_PARAM = (() => {
     return {
       report: params.get("flat_page") || "",
       layout: flatDecodeLayout(params.get("flat")),
-      density: ["compact", "comfortable", "flat"].includes(density)
+      density: ["compact", "comfortable", "soft", "flat"].includes(density)
         ? density : null,
     };
   } catch {

@@ -481,13 +481,13 @@ function restoreUrlState() {
 
   // Hierarchy drill row density survives reloads, like the ledger filters.
   const storedDensity = persisted.drill?.density;
-  drillTreeState.density = ["compact", "comfortable", "flat"].includes(storedDensity)
+  drillTreeState.density = ["compact", "comfortable", "soft", "flat"].includes(storedDensity)
     ? storedDensity : "compact";
   // A shared Flat link (?density=flat) opens the sheet the sender saw; the
   // product views read FLAT_LINKED_DENSITY at startup, so one link works on
   // all four pages.
   const linkedDensity = params.get("density");
-  if (["compact", "comfortable", "flat"].includes(linkedDensity)) {
+  if (["compact", "comfortable", "soft", "flat"].includes(linkedDensity)) {
     drillTreeState.density = linkedDensity;
   }
   drillTreeState.customColumns = normalizeDrillCustomColumns(
@@ -1803,7 +1803,7 @@ function toggleDrillPanel() {
 
 function setDrillDensity(density) {
   const wasFlat = drillTreeState.density === "flat";
-  const next = ["comfortable", "flat"].includes(density) ? density : "compact";
+  const next = ["comfortable", "soft", "flat"].includes(density) ? density : "compact";
   if (next === "flat" && drillTreeState.expanding) {
     // Leaving the grouped table cancels a running Expand all instead of
     // letting its pending batches repaint over the Flat sheet.
@@ -2904,7 +2904,8 @@ function renderDrillTable() {
 
   const table = document.createElement("table");
   table.className = "grid dgrid-table drill-table"
-    + (drillTreeState.density === "comfortable" ? " is-comfortable" : "");
+    + (drillTreeState.density === "comfortable" ? " is-comfortable" : "")
+    + (drillTreeState.density === "soft" ? " is-soft" : "");
   table.tabIndex = 0;
   table.setAttribute("aria-label",
     "Hierarchy measures. Drag across cells to select, then Ctrl+C to copy.");

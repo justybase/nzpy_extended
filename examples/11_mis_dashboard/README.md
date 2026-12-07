@@ -254,8 +254,10 @@ expand/collapse in place - the familiar BI drill path without the heavy client.
 One click fetches exactly one level: child rows appear directly below their
 parent, while sorting, search and expand/collapse stay local. The table carries
 booked value, plan, attainment, MoM, activity and quality at every grain, with a
-total row in the grouped densities. A `Compact` / `Comfortable` / `Flat` switch changes
-presentation without leaving the report, and the choice is remembered: `Flat`
+total row in the grouped densities. A `Compact` / `Comfortable` / `Soft` / `Flat` switch changes
+presentation without leaving the report, and the choice is remembered: `Soft`
+is the softer, roomier skin for the same grouped table (rounded frame, no
+vertical rules, zebra rows), while `Flat`
 is an Excel-style sheet with row numbers, column letters and a virtualised body
 so only the visible window of a long hierarchy is in the DOM. Flat ignores the
 tree: it shows every leaf (advisor) with no region, branch or total rows, loaded
@@ -326,8 +328,9 @@ same browser-only formula builder as the hierarchy drill; product formulas are
 stored per report, and calculated columns are visible in both grouped and Flat
 densities but excluded from saved layouts and XLSB links.
 
-Each product page also offers `Compact`, `Comfortable` and `Flat` density.
-Flat loads every level in one bulk `GET /api/product-drill/tree` (or the matrix
+Each product page also offers `Compact`, `Comfortable`, `Soft` and `Flat` density.
+`Soft` is the same grouped table in a roomier, rounder skin (no vertical rules,
+zebra rows); Flat loads every level in one bulk `GET /api/product-drill/tree` (or the matrix
 `/tree`) request, lists only leaf rows (products or advisors) in an Excel-style
 sheet with row numbers and column letters, and disables Expand/Collapse. The
 body is virtualised: a 10k-row sheet keeps only the visible window in the DOM.

@@ -216,10 +216,12 @@ published. A warm restart serves the first click without querying Netezza.
   support spreadsheet-style selection: drag a range, Shift-click to extend,
   use arrow keys, Ctrl+A, Ctrl+C with headers, Escape to clear, or the
   right-click Copy/Select all/Clear menu.
-- `Compact`, `Comfortable` and `Flat` are available on every product page.
-  Compact/Comfortable keep the lazy tree; Flat expands the tree once, lists
-  only leaf rows (products or advisors) with a row-number gutter and column
-  letters, and hides Expand/Collapse. The choice is saved in `localStorage`.
+- `Compact`, `Comfortable`, `Soft` and `Flat` are available on every product page.
+  Compact/Comfortable keep the lazy tree; `Soft` is the same grouped tree in a
+  roomier, rounded skin with zebra rows and no vertical cell rules; Flat expands
+  the tree once, lists only leaf rows (products or advisors) with a row-number
+  gutter and column letters, and hides Expand/Collapse. The choice is saved in
+  `localStorage`.
   The Flat sheet uses the same `GridSelectionController` and `FlatColumnTools`
   as the hierarchy drill: Ctrl+Arrow edge jumps, drag grips (or `Alt+←/→` on
   the focused grip) to reorder columns, and per-column type badges. The funnel

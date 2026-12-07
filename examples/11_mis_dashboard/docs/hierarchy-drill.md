@@ -40,7 +40,7 @@ a global stylesheet change.
 | Copy | `Ctrl+C` copies the block as TSV and HTML with one column-header row, ready to paste into Excel. Values are the same raw numbers as the API; `(€)` and `(tys)` suffixes live in the header. |
 | Context menu | Copy, Select all, Expand all, Collapse all, **Export XLSB (styled)**, Find and Clear selection. |
 | Export | One split **Export** button with a download icon. The primary segment downloads the styled `XLSB`; the menu offers `XLSB simple`. Both workbooks contain the complete authorized hierarchy, independent of which rows are expanded, and two visible sheets: **Hierarchy** (the complete tree) and **Flat** (leaf rows only, no total), plus a hidden `Report info` sheet. Browser-only custom columns are not part of this contract. |
-| Row density | `Compact` (default), `Comfortable` or `Flat`. Compact/Comfortable only change padding and font size. Flat is the Excel-style sheet described below: it ignores grouping and lists only leaf rows. The choice is kept in the saved UI state. |
+| Row density | `Compact` (default), `Comfortable`, `Soft` or `Flat`. Compact/Comfortable only change padding and font size; `Soft` is the "less sharp" skin — rounded report frame, roomier rows, no vertical cell rules, zebra bands and looser header/toolbar chrome. Flat is the Excel-style sheet described below: it ignores grouping and lists only leaf rows. The choice is kept in the saved UI state (and `?density=soft` is shareable). |
 | Default expansion | Region-scoped heads can start with their region open. The API returns an optional `default_expansion` policy; the browser applies it once before the first paint and offers an **Auto-expand** checkbox. The preference is remembered per browser. |
 
 Both header rows and the entity columns (`Code`, `Name`) are sticky, so the
@@ -53,8 +53,8 @@ positioned pseudo-element, not a cell border. Chromium pins a sticky cell's
 border to its original table position, so a border scrolls away and the first
 body row appears to touch the labels. The pseudo-element belongs to the sticky
 cell, moves with it and keeps the header/body boundary visible at every scroll
-offset. The same rule covers Compact, Comfortable, Flat and the nested product
-matrix headers.
+offset. The same rule covers Compact, Comfortable, Soft, Flat and the nested
+product matrix headers.
 
 ## Default expansion for region heads
 

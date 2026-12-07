@@ -2307,3 +2307,190 @@ table.grid.has-cell-selection:focus-visible {
   background: var(--border-strong);
   pointer-events: none;
 }
+
+/* =================================== soft density (the "less sharp" style) */
+/* A second chrome story for the same dense reports: roomier rows, rounded
+   outer frame, no vertical cell rules, zebra bands instead of a grid, and
+   looser header bands. Geometry that virtualization depends on stays intact;
+   only the grouped (Compact/Comfortable) tables opt in — Flat keeps its
+   spreadsheet rules. */
+.drill-report.is-soft {
+  border-radius: 10px;
+  border-color: var(--border);
+  box-shadow: var(--shadow);
+}
+.drill-report.is-soft .card-head {
+  padding: 10px 14px; border-bottom-color: var(--border);
+}
+.drill-report.is-soft .card-head h2 { font-size: 14px; }
+.drill-report.is-soft .card-sub { font-size: 11px; margin-top: 2px; }
+.drill-report.is-soft .drill-toolbar {
+  padding: 6px 9px; gap: 7px; background: var(--panel-2);
+  border-bottom-color: var(--border);
+}
+.drill-report.is-soft .drill-search {
+  padding: 3px 8px; border-radius: 6px; border-color: var(--border);
+  font-size: 11.5px;
+}
+.drill-report.is-soft .drill-hint { font-size: 10.5px; }
+.drill-report.is-soft .drill-toolbar .btn {
+  padding: 3px 9px; border-radius: 6px; font-size: 10.5px;
+  border-color: var(--border);
+}
+.drill-report.is-soft .density-switch {
+  border-radius: 6px; border-color: var(--border);
+}
+.drill-report.is-soft .density-switch button {
+  padding: 3px 9px; font-size: 10.5px;
+}
+.drill-report.is-soft .density-switch button.is-active {
+  background: var(--accent); color: var(--accent-contrast);
+}
+.drill-report.is-soft .flat-prefs select,
+.drill-report.is-soft .flat-prefs .btn,
+.drill-report.is-soft .flat-prefs-name {
+  border-radius: 6px;
+}
+.drill-report.is-soft .card-actions .btn {
+  padding: 3px 10px; border-radius: 6px; font-size: 10.5px;
+}
+.drill-report.is-soft .dgrid-wrap {
+  background:
+    linear-gradient(var(--panel-2), var(--panel-2)) padding-box,
+    var(--panel);
+  padding: 2px 0;
+}
+
+.drill-report table.grid.is-soft {
+  border-collapse: separate; border-spacing: 0;
+  font-size: 11.5px;
+}
+.drill-report table.grid.is-soft th,
+.drill-report table.grid.is-soft td {
+  padding: 6px 12px; line-height: 1.55;
+  border-right: 0;
+}
+.drill-report table.grid.is-soft tbody td {
+  border-bottom: 1px solid var(--border);
+  border-right: 0;
+  padding: 6px 12px; font-size: 11.5px;
+}
+.drill-report table.grid.is-soft tbody td:last-child { border-right: 0; }
+.drill-report table.grid.is-soft th.num,
+.drill-report table.grid.is-soft td.num { padding-right: 14px; }
+.drill-report table.grid.is-soft thead .dgrid-group-row th {
+  height: 30px; padding: 5px 12px; font-size: 9.5px;
+  letter-spacing: .6px; border-left: 0;
+  background: var(--panel-2); color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+.drill-report table.grid.is-soft thead .dgrid-col-row th {
+  top: 30px; padding: 6px 12px; font-size: 10.5px;
+  background: var(--panel-2); color: var(--text-soft);
+  border-bottom: 1px solid var(--border-strong);
+}
+.drill-report table.grid.is-soft thead .dgrid-group-row th::after,
+.drill-report table.grid.is-soft thead .dgrid-col-row th::after {
+  background: transparent;
+}
+.drill-report table.grid.is-soft .dgrid-name { min-width: 260px; }
+.drill-report table.grid.is-soft .dgrid-name small { font-size: 10px; margin-left: 7px; }
+.drill-report table.grid.is-soft .dgrid-code {
+  font-size: 10px; letter-spacing: .2px; color: var(--muted);
+}
+.drill-report table.grid.is-soft .drill-row-region td {
+  background: var(--accent-softer); font-weight: 700;
+  border-bottom-color: var(--border-strong);
+}
+.drill-report table.grid.is-soft .drill-row-branch td {
+  background: var(--panel-2); font-weight: 600;
+}
+.drill-report table.grid.is-soft .drill-row-advisor td {
+  background: var(--panel); font-weight: 400;
+}
+.drill-report table.grid.is-soft tbody tr:nth-child(even) td {
+  background: var(--panel-2);
+}
+.drill-report table.grid.is-soft tbody tr.drill-row-region:nth-child(even) td {
+  background: var(--accent-softer);
+}
+.drill-report table.grid.is-soft .drill-row:hover td,
+.drill-report table.grid.is-soft .drill-total:hover td {
+  background: var(--accent-soft);
+}
+.drill-report table.grid.is-soft .drill-total td {
+  background: var(--panel-3);
+  border-top: 2px solid var(--border-strong);
+  border-bottom: 1px solid var(--border-strong);
+  font-size: 12px;
+}
+.drill-report table.grid.is-soft .dstatus {
+  gap: 5px; font-size: 10.5px; font-weight: 600;
+}
+.drill-report table.grid.is-soft .dstatus::before { width: 7px; height: 7px; }
+.drill-report table.grid.is-soft .drill-chevron {
+  width: 15px; height: 15px; margin-right: 5px;
+}
+/* Selection and the pinned pane follow the softer frame: a tinted row rather
+   than a hard spreadsheet outline. */
+.drill-report table.grid.is-soft tbody td.is-selected {
+  background: var(--accent-soft) !important;
+}
+.drill-report table.grid.is-soft tbody td.is-selected.is-active {
+  outline: 2px solid var(--accent-3); outline-offset: -2px; border-radius: 3px;
+}
+.drill-report table.grid.is-soft:not(.is-flat) thead th:nth-child(1),
+.drill-report table.grid.is-soft:not(.is-flat) thead .dgrid-col-row th:nth-child(2),
+.drill-report table.grid.is-soft:not(.is-flat) tbody td:nth-child(-n+2) {
+  background: var(--panel-2);
+}
+.drill-report table.grid.is-soft:not(.is-flat) tbody tr:hover td:nth-child(-n+2) {
+  background: var(--accent-soft);
+}
+.drill-report table.grid.is-soft:not(.is-flat) th:nth-child(3),
+.drill-report table.grid.is-soft:not(.is-flat) td:nth-child(3),
+.drill-report table.grid.is-soft:not(.is-flat) th:nth-child(7),
+.drill-report table.grid.is-soft:not(.is-flat) td:nth-child(7),
+.drill-report table.grid.is-soft:not(.is-flat) th:nth-child(11),
+.drill-report table.grid.is-soft:not(.is-flat) td:nth-child(11) {
+  border-left: 0;
+}
+.drill-report table.grid.is-soft:not(.is-flat) tbody td:nth-child(2),
+.drill-report table.grid.is-soft:not(.is-flat) thead .dgrid-col-row th:nth-child(2),
+.drill-report table.grid.is-soft:not(.is-flat) thead .dgrid-group-row th:nth-child(1) {
+  box-shadow: inset -1px 0 0 var(--border),
+    6px 0 10px -8px rgba(15, 37, 48, .35);
+}
+.drill-report table.grid.is-soft .dgrid-custom-head {
+  box-shadow: inset 2px 0 0 var(--accent-3);
+}
+/* Zebra only where a level has no tint of its own; regions and branches keep
+   their hierarchy bands so the eye can still follow the tree. */
+.drill-report table.grid.is-soft tbody tr.drill-row-advisor:nth-child(even) td {
+  background: var(--panel-2);
+}
+/* The frozen identity cells are sticky and paint their own background, so a
+   zebra row needs the same tint there or the pane breaks at the freeze line. */
+.drill-report table.grid.is-soft:not(.is-flat)
+  tbody tr.drill-row-advisor:nth-child(even) td:nth-child(-n+2) {
+  background: var(--panel-2);
+}
+.drill-report table.grid.is-soft:not(.is-flat)
+  tbody tr.drill-row-region:nth-child(even) td:nth-child(-n+2) {
+  background: var(--accent-softer);
+}
+/* The matrix's per-product vertical rules belong to the sharp skin; Soft
+   keeps only the frozen pane and the subgroup group-start accents. */
+.drill-report table.grid.is-soft.product-matrix-grid tbody td:nth-child(n+4) {
+  border-left: 0;
+}
+.drill-report table.grid.is-soft.product-matrix-detail tbody td.pv-level-group,
+.drill-report table.grid.is-soft.product-matrix-detail
+  thead .pv-header-row th.pv-level-group {
+  border-left-color: var(--border);
+  box-shadow: none;
+}
+@media (max-width: 700px) {
+  .drill-report table.grid.is-soft th,
+  .drill-report table.grid.is-soft td { padding: 5px 8px; }
+}

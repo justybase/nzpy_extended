@@ -17,7 +17,7 @@ const PV_LEVEL = {
   region: "Region", branch: "Branch", advisor: "Advisor",
 };
 const PV_DENSITY_KEY = "mis.productDensity.v1";
-const PV_DENSITIES = new Set(["compact", "comfortable", "flat"]);
+const PV_DENSITIES = new Set(["compact", "comfortable", "soft", "flat"]);
 
 function pvReadDensity() {
   // A shared Flat link opens the density the sender used.
@@ -1721,7 +1721,8 @@ function pvRender(view) {
   const columns = pvColumns(view);
   const table = document.createElement("table");
   table.className = `grid dgrid-table drill-table product-grid ${view.tableClass}`
-    + (view.density === "comfortable" ? " is-comfortable" : "");
+    + (view.density === "comfortable" ? " is-comfortable" : "")
+    + (view.density === "soft" ? " is-soft" : "");
   table.tabIndex = 0;
   table.setAttribute("aria-label", view.ariaLabel);
 
