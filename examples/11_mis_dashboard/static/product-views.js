@@ -652,9 +652,13 @@ function pvCellNode(view, column, cells, row, columnIndex) {
     if (column.custom) td.classList.add("dgrid-custom-cell");
     if (typeof value === "number" && value < 0) td.classList.add("neg");
     td.textContent = column.custom
-      ? formatCustomColumnValue(value, { ...column, decimals: column.decimals })
+      ? formatCustomColumnValue(value, column)
       : formatDrillValue(value, column.fmt);
-    if (value !== null && value !== undefined) td.title = String(value);
+    if (column.custom) {
+      td.title = `= ${column.formula}`;
+    } else if (value !== null && value !== undefined) {
+      td.title = String(value);
+    }
   }
   return td;
 }
