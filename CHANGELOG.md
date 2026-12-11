@@ -2,7 +2,7 @@
 
 All notable changes to `nzpy_extended` are documented in this file.
 
-## Unreleased
+## 0.9.6 - 2026-12-11
 
 ### Added
 
