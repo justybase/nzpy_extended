@@ -1,0 +1,3 @@
+pandas>=2.2
+xlspy>=0.16.0
+nzpy-extended>=0.9.5

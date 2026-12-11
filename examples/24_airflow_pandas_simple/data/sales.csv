@@ -1,0 +1,13 @@
+sale_id,sale_date,product,quantity,unit_price
+S001,2026-11-01,Widget A,2,19.99
+S002,2026-11-01,Widget B,1,149.50
+S003,2026-11-02,Gadget X,5,9.99
+S004,2026-11-02,Gadget Y,3,49.00
+S005,2026-11-03,Widget A,4,12.50
+S006,2026-11-03,Premium Kit,1,999.00
+S007,2026-11-04,Widget B,2,75.25
+S008,2026-11-04,Accessory,10,4.99
+S009,2026-11-05,Gadget X,1,250.00
+S010,2026-11-05,Widget A,6,15.00
+S001,2026-11-01,Widget A,2,21.99
+S012,2026-11-06,Gadget Y,0,10.00

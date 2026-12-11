@@ -6,6 +6,15 @@ All notable changes to `nzpy_extended` are documented in this file.
 
 ### Added
 
+- `examples/23_airflow_pandas_etl/`: a finance/banking ETL project that reads
+  XLSX reference data with `xlspy` and transaction CSV data with pandas,
+  transforms and validates the batch, and publishes a star schema to Netezza
+  with `nzpy_extended`. It includes an Airflow 3.4 TaskFlow DAG, deterministic
+  sample data, a local dry-run runner, tests, and Docker Compose instructions.
+
+- `examples/24_airflow_pandas_simple/`: a minimal Airflow 3.4 CSV → pandas →
+  Netezza DAG with one target table, a local runner and two database-free tests.
+
 - `send_client_os_user` on `connect()` (sync and async), default `False`.
   Turning it on makes the driver report the local operating-system account so
   that `_V_SESSION.CLIENT_OS_USERNAME` identifies who connected. Netezza has no
