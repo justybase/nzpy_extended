@@ -289,7 +289,17 @@ class Connection:
             pgOptions: str | None = None, ssl_verify: bool = True,
             connect_timeout: float | None = None,
             buffer_size: int = DEFAULT_BUFFER_SIZE,
-            send_client_os_user: bool = False) -> None:
+            send_client_os_user: bool = False,
+            ssl_target_host: str | None = None) -> None:
+        if ssl_target_host is not None:
+            if not isinstance(ssl_target_host, str):
+                raise TypeError("ssl_target_host must be a str or None")
+            ssl_target_host = ssl_target_host.strip()
+            if not ssl_target_host:
+                ssl_target_host = None
+            elif any(c.isspace() for c in ssl_target_host):
+                raise ValueError(
+                    "ssl_target_host must be a host name or IP address without whitespace")
         self._buffer_size = buffer_size
         self._char_varchar_encoding = char_varchar_encoding
         self._client_encoding = "utf8"
@@ -413,7 +423,13 @@ class Connection:
         else:
             hs_ssl = dict(ssl)  # pyright: ignore[reportUnknownArgumentType]
         hs_ssl.setdefault('ssl_verify', ssl_verify)
-        hs_ssl.setdefault('server_hostname', host)
+        if ssl_target_host is not None:
+            # The dedicated option wins over a legacy ``ssl`` dict entry:
+            # it names the host TLS presents (SNI) and verifies against,
+            # while the socket above still dials ``host``.
+            hs_ssl['server_hostname'] = ssl_target_host
+        else:
+            hs_ssl.setdefault('server_hostname', host)
         hs = handshake.SyncHandshake(
             self._usock, hs_ssl, self.log,
             send_client_os_user=self._send_client_os_user,

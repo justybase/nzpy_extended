@@ -343,6 +343,7 @@ async def _async_connect(
     ssl_verify: bool = True,
     connect_timeout: float | None = None,
     send_client_os_user: bool = False,
+    ssl_target_host: str | None = None,
     **kwargs: Any,
 ) -> Connection:
     conn = Connection()
@@ -367,6 +368,7 @@ async def _async_connect(
             ssl_verify=ssl_verify,
             connect_timeout=connect_timeout,
             send_client_os_user=send_client_os_user,
+            ssl_target_host=ssl_target_host,
             **kwargs,
         )
         if on_connect is not None:
@@ -403,6 +405,7 @@ def connect(
     ssl_verify: bool = True,
     connect_timeout: float | None = None,
     send_client_os_user: bool = False,
+    ssl_target_host: str | None = None,
     **kwargs: Any,
 ) -> SyncConnection:
     async_conn = runner.run(
@@ -427,6 +430,7 @@ def connect(
             ssl_verify=ssl_verify,
             connect_timeout=connect_timeout,
             send_client_os_user=send_client_os_user,
+            ssl_target_host=ssl_target_host,
             **kwargs,
         )
     )

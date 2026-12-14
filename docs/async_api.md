@@ -29,6 +29,11 @@ Returns `Connection`. Use as an async context manager or call `await conn.close(
 ### SSL
 
 - `ssl_verify` defaults to `True`.
+- `ssl_target_host` names the host presented for TLS SNI and matched against
+  the certificate instead of the dialed `host` (the dedicated form of the
+  `ssl` dict's `server_hostname` entry, which it overrides). Use it for
+  `verify-full`-style checking through a loopback SSH tunnel or another
+  forwarder; dialing still uses `host`.
 - `ssl_allow_fallback` defaults to `False`. When `False`, the driver refuses to downgrade to an unsecured session if SSL negotiation fails.
 - To allow legacy unsecured fallback (not recommended in production):
 

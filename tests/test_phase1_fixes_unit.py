@@ -180,3 +180,61 @@ async def test_password_over_tls_does_not_log_the_plaintext_warning(
             ))
             await conn.close()
     assert not any("UNENCRYPTED" in r.getMessage() for r in caplog.records)
+
+
+# -- 6. ssl_target_host: TLS naming independent of the dialed host ------------
+
+@pytest.mark.asyncio
+async def test_ssl_target_host_verifies_against_target_not_dialed_ip(
+    tmp_path: Any,
+) -> None:
+    if shutil.which("openssl") is None:
+        pytest.skip("openssl executable required for the TLS mock certificate")
+    server_context, cert = make_self_signed_context(tmp_path)
+    with MockNetezzaServer(auth="password", tls_context=server_context) as server:
+        # The mock certificate names only DNS localhost (no IP SAN), while
+        # the dialed host is 127.0.0.1: only the explicit target can match.
+        conn = await nz.connect(**server.connect_kwargs(
+            securityLevel=1,
+            ssl={"ca_certs": str(cert)},
+            ssl_target_host="localhost",
+        ))
+        await conn.close()
+
+
+@pytest.mark.asyncio
+async def test_dialed_ip_alone_fails_against_dns_only_certificate(
+    tmp_path: Any,
+) -> None:
+    if shutil.which("openssl") is None:
+        pytest.skip("openssl executable required for the TLS mock certificate")
+    server_context, cert = make_self_signed_context(tmp_path)
+    with MockNetezzaServer(auth="password", tls_context=server_context) as server:
+        with pytest.raises(Exception):  # noqa: B017 - ssl error type varies by build
+            await nz.connect(**server.connect_kwargs(
+                securityLevel=1,
+                ssl={"ca_certs": str(cert)},
+            ))
+
+
+@pytest.mark.asyncio
+async def test_ssl_target_host_mismatch_is_rejected(tmp_path: Any) -> None:
+    if shutil.which("openssl") is None:
+        pytest.skip("openssl executable required for the TLS mock certificate")
+    server_context, cert = make_self_signed_context(tmp_path)
+    with MockNetezzaServer(auth="password", tls_context=server_context) as server:
+        with pytest.raises(Exception):  # noqa: B017 - ssl error type varies by build
+            await nz.connect(**server.connect_kwargs(
+                securityLevel=1,
+                ssl={"ca_certs": str(cert)},
+                ssl_target_host="wrong.example",
+            ))
+
+
+@pytest.mark.asyncio
+async def test_invalid_ssl_target_host_is_rejected_before_connecting() -> None:
+    with pytest.raises(ValueError, match="ssl_target_host"):
+        await nz.connect(
+            user="admin", host="127.0.0.1", database="JUST_DATA", password="x",
+            ssl_target_host="nz prod",
+        )

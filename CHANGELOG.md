@@ -2,6 +2,18 @@
 
 All notable changes to `nzpy_extended` are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- `ssl_target_host` connect parameter (async, sync and SQLAlchemy): the host
+  name presented for TLS SNI and matched against the certificate instead of
+  the dialed `host`, so verification works through a loopback SSH tunnel or
+  another forwarder whose address the certificate does not name. It is the
+  dedicated form of the `ssl` dict's `server_hostname` entry (which it
+  overrides when both are given); dialing still uses `host`. Mirrors the
+  .NET (1.14.0), Rust and Node drivers' `SslTargetHost`/`sslTargetHost`.
+
 ## 0.9.6 - 2026-12-11
 
 ### Added
