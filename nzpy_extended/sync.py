@@ -344,6 +344,8 @@ async def _async_connect(
     connect_timeout: float | None = None,
     send_client_os_user: bool = False,
     ssl_target_host: str | None = None,
+    local_data_dir: Any = None,
+    external_table_transfers: bool = True,
     **kwargs: Any,
 ) -> Connection:
     conn = Connection()
@@ -369,6 +371,8 @@ async def _async_connect(
             connect_timeout=connect_timeout,
             send_client_os_user=send_client_os_user,
             ssl_target_host=ssl_target_host,
+            local_data_dir=local_data_dir,
+            external_table_transfers=external_table_transfers,
             **kwargs,
         )
         if on_connect is not None:
@@ -406,6 +410,8 @@ def connect(
     connect_timeout: float | None = None,
     send_client_os_user: bool = False,
     ssl_target_host: str | None = None,
+    local_data_dir: Any = None,
+    external_table_transfers: bool = True,
     **kwargs: Any,
 ) -> SyncConnection:
     async_conn = runner.run(
@@ -431,6 +437,8 @@ def connect(
             connect_timeout=connect_timeout,
             send_client_os_user=send_client_os_user,
             ssl_target_host=ssl_target_host,
+            local_data_dir=local_data_dir,
+            external_table_transfers=external_table_transfers,
             **kwargs,
         )
     )

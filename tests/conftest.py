@@ -1,6 +1,7 @@
 import pytest
 import os
 import sys
+import tempfile
 
 # Add the project root directory to sys.path so pytest can find nzpy_extended
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -49,6 +50,9 @@ def db_kwargs():
         "database": NZ_DB,
         "host":     NZ_HOST,
         "port":     NZ_PORT,
+        # Ordinary external-table files must stay under this root (the test
+        # modules' working_dir is the system temp dir).
+        "local_data_dir": os.environ.get("NZ_LOCAL_TMP_DIR") or tempfile.gettempdir(),
     }
 
 
@@ -61,6 +65,7 @@ def db_kwargs_fn():
         "database": NZ_DB,
         "host":     NZ_HOST,
         "port":     NZ_PORT,
+        "local_data_dir": os.environ.get("NZ_LOCAL_TMP_DIR") or tempfile.gettempdir(),
     }
 
 

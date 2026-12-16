@@ -151,6 +151,11 @@ print(f"Loaded {count} rows")
 See the [bulk loading guide](docs/load_data.md) for schema inference, encoding,
 validation, streaming behavior, and error handling.
 
+Raw external-table SQL (`FROM EXTERNAL '...'` / `CREATE EXTERNAL TABLE '...'`)
+is gated on the statement sent: it must name `EXTERNAL` with `REMOTESOURCE`
+and the literal path, ordinary files require `connect(..., local_data_dir=...)`
+confinement, and `external_table_transfers=False` refuses every transfer.
+
 ### Pools, timeouts, and metadata
 
 - [Connection pools](docs/pool.md) — async and sync pool APIs and lifecycle.

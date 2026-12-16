@@ -22,7 +22,7 @@ from warnings import warn
 import nzpy_extended
 
 from . import _bulk, handshake
-from ._extab import statement_file_literals
+from ._extab import ExternalTableAnalysis, analyze_statement
 from ._constants import DEFAULT_BUFFER_SIZE, DEFAULT_HANDSHAKE_TIMEOUT
 from .buffered_stream import NzBufferedStream
 
@@ -143,6 +143,10 @@ class Connection:
     error: Any
     _ext_table_source: Any
     _ext_table_failure: BaseException | None
+    _ext_table_active: bool
+    _extab_analysis: ExternalTableAnalysis
+    _local_data_dir: str | None
+    _external_table_transfers: bool
     command_generation: int
     _char_varchar_encoding: str
     _client_encoding: str
@@ -259,7 +263,10 @@ class Connection:
         self.error = None
         self._ext_table_source = None
         self._ext_table_failure = None
-        self._extab_paths: frozenset[str] = frozenset()
+        self._ext_table_active = False
+        self._extab_analysis = ExternalTableAnalysis()
+        self._local_data_dir: str | None = None
+        self._external_table_transfers = True
         self.command_generation = 0
         self._buffer_size = DEFAULT_BUFFER_SIZE
         # Task that currently owns the wire; see ``_operation``.
@@ -290,7 +297,9 @@ class Connection:
             connect_timeout: float | None = None,
             buffer_size: int = DEFAULT_BUFFER_SIZE,
             send_client_os_user: bool = False,
-            ssl_target_host: str | None = None) -> None:
+            ssl_target_host: str | None = None,
+            local_data_dir: str | os.PathLike[str] | None = None,
+            external_table_transfers: bool = True) -> None:
         if ssl_target_host is not None:
             if not isinstance(ssl_target_host, str):
                 raise TypeError("ssl_target_host must be a str or None")
@@ -300,6 +309,8 @@ class Connection:
             elif any(c.isspace() for c in ssl_target_host):
                 raise ValueError(
                     "ssl_target_host must be a host name or IP address without whitespace")
+        self._local_data_dir = os.fspath(local_data_dir) if local_data_dir is not None else None
+        self._external_table_transfers = bool(external_table_transfers)
         self._buffer_size = buffer_size
         self._char_varchar_encoding = char_varchar_encoding
         self._client_encoding = "utf8"
@@ -714,6 +725,10 @@ class Connection:
         inference, existing tables are checked against the catalog). Generators with
         an explicit schema are streamed and validated as they are sent.
         """
+        if not self._external_table_transfers:
+            raise OperationalError(
+                "external-table transfers are disabled "
+                "(external_table_transfers=False); load_data cannot run")
         table = _bulk.check_table_name(table_name)
         options = _bulk.build_options(delimiter, escape_char, encoding,
                                       logdir if logdir is not None else tempfile.gettempdir())
@@ -750,6 +765,7 @@ class Connection:
             self.autocommit = False
         self._ext_table_failure = None
         self._ext_table_source = source
+        self._ext_table_active = True
         try:
             if not catalog:
                 await self.cursor().execute(
@@ -775,6 +791,7 @@ class Connection:
             raise
         finally:
             self._ext_table_source = None
+            self._ext_table_active = False
             self._ext_table_failure = None
             if transactional and not self._closed:
                 self.autocommit = True
@@ -1033,7 +1050,7 @@ class Connection:
         query_bytes = query.encode('utf8')
         buf.extend(query_bytes + NULL_BYTE)
         # The only client files the server may request for this statement.
-        self._extab_paths = statement_file_literals(query)
+        self._extab_analysis = analyze_statement(query)
         # From here on a response is owed: an interrupted read must drain it.
         self._dirty_socket = True
         # A cancel during the write leaves a partial query on the wire.

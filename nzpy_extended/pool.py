@@ -39,6 +39,8 @@ _CONNECT_DEFAULTS: dict[str, Any] = {
     'char_varchar_encoding': 'latin9',
     'client_encoding': 'utf8',
     'send_client_os_user': False,
+    'local_data_dir': None,
+    'external_table_transfers': True,
 }
 
 

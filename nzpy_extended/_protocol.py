@@ -11,14 +11,11 @@
 from __future__ import annotations
 
 import asyncio
-import os
-import stat
 import time
 from collections.abc import AsyncGenerator
 from typing import TYPE_CHECKING, Any
 
 from ._errors import error_from_response
-from ._extab import check_remote_path
 from .exceptions import (
     ConnectionClosedError,
     DataError,
@@ -660,17 +657,7 @@ class ProtocolHandler:
                 fname = str(fnameBuf, conn._client_encoding)
                 fh = None
                 try:
-                    check_remote_path(conn, fname)
-                    stat_result = (
-                        await asyncio.to_thread(os.stat, fname)
-                        if os.path.exists(fname)
-                        else None
-                    )
-                    is_fifo = stat.S_ISFIFO(stat_result.st_mode) if stat_result else False
-                    if is_fifo:
-                        fh = await asyncio.to_thread(open, fname, "wb")
-                    else:
-                        fh = await asyncio.to_thread(open, fname, "wb+")  # type: ignore[arg-type]
+                    fh = await conn._extab.openUnloadFile(fname)
                     conn.log.debug("Successfully opened file: %s", fname)
                 except OSError as exc:
                     # Refused or unopenable: the data that follows is read and
@@ -684,6 +671,10 @@ class ProtocolHandler:
 
             if response == b"U":
                 # With no open file the blocks are read and discarded.
+                if fh is None and conn.error is None:
+                    conn.error = OperationalError(
+                        "refusing server-requested unload data without a "
+                        "preceding authorized unload request")
                 await conn._extab.receiveAndWriteDatatoExternal(fname, fh)
                 fh = None
                 yield "EXTAB_DATA"

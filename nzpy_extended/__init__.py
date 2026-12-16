@@ -64,6 +64,8 @@ async def connect(
     buffer_size: int = DEFAULT_BUFFER_SIZE,
     send_client_os_user: bool = False,
     ssl_target_host: str | None = None,
+    local_data_dir: Any = None,
+    external_table_transfers: bool = True,
 ) -> Connection:
     conn = Connection()
     try:
@@ -76,7 +78,9 @@ async def connect(
                           connect_timeout=connect_timeout,
                           buffer_size=buffer_size,
                           send_client_os_user=send_client_os_user,
-                          ssl_target_host=ssl_target_host)
+                          ssl_target_host=ssl_target_host,
+                          local_data_dir=local_data_dir,
+                          external_table_transfers=external_table_transfers)
         if on_connect is not None:
             result = on_connect(conn)
             if hasattr(result, '__await__'):

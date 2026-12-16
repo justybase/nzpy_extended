@@ -43,8 +43,13 @@ The same function exists as `nzpy_extended.load_data(conn, ...)` (async) and `nz
 | `create_if_missing` | `True` | Create the table when it does not exist. With `False` a missing table raises `ProgrammingError`. |
 | `temporary` | `False` | Create `CREATE TEMP TABLE` instead of a permanent table. |
 | `distribute_on_random` | `True` | Add `DISTRIBUTE ON RANDOM` to the generated `CREATE TABLE`. |
-| `logdir` | system temp dir | Directory for the server-side external table log. |
+| `logdir` | system temp dir | Directory named in the generated statement's `LOGDIR`. Server log payloads during a bulk load are drained without creating local files. |
 | `escape_char` | `'\\'` | Escape character for delimiter, backslash and line breaks inside values. `None` disables escaping (such values are then refused). |
+
+`load_data()` streams rows from memory under its generated marker, so it needs
+no `local_data_dir`. Connecting with `external_table_transfers=False` refuses
+every server-requested external-table transfer and makes `load_data()` fail
+before sending anything.
 
 ## Column types
 

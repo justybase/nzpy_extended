@@ -2,7 +2,7 @@
 
 All notable changes to `nzpy_extended` are documented in this file.
 
-## [Unreleased]
+## 0.9.7 - 2026-12-16
 
 ### Added
 
@@ -13,6 +13,24 @@ All notable changes to `nzpy_extended` are documented in this file.
   dedicated form of the `ssl` dict's `server_hostname` entry (which it
   overrides when both are given); dialing still uses `host`. Mirrors the
   .NET (1.14.0), Rust and Node drivers' `SslTargetHost`/`sslTargetHost`.
+- `local_data_dir` and `external_table_transfers` connect parameters.
+  Ordinary external-table files (raw `EXTERNAL` SQL loads/unloads and log
+  files) now require `local_data_dir` and must stay inside it;
+  `external_table_transfers=False` is a kill switch that refuses every
+  server-requested transfer and makes `load_data()` fail before sending.
+
+### Fixed
+
+- **Security:** external-table transfers are gated on the statement the
+  client actually sent. A server-requested load, unload or log transfer is
+  accepted only when that statement names an `EXTERNAL` table with
+  `REMOTESOURCE` and the server-named path equals a literal path extracted
+  from that statement (or the in-memory marker for `load_data`). Previously
+  every string literal of an `EXTERNAL` statement was authorized, with no
+  confinement. Windows device paths are refused except a simple named pipe
+  (`\\.\pipe\NAME`); log files are confined to `local_data_dir` with a
+  validated simple name and log type, are drained without writing during
+  bulk loads, and never overwrite an existing log.
 
 ## 0.9.6 - 2026-12-11
 
