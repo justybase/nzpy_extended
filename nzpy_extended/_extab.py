@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
-from typing import TYPE_CHECKING, Any, BinaryIO
+from typing import TYPE_CHECKING, Any
 
 from .protocol import (
     EXTERNAL_TABLE_STREAM_MARKER,
@@ -66,15 +66,6 @@ def statement_file_literals(sql: str) -> frozenset[str]:
 
 class RemoteFileRefused(PermissionError):
     """The server asked for a client file that the statement does not name."""
-
-
-def _open_binary_update(path: str) -> BinaryIO:
-    """Open a client file for binary reading and writing.
-
-    Wrapping ``open`` keeps the update-mode overload out of ``to_thread``'
-    inferred callable signature on newer type checkers.
-    """
-    return open(path, "wb+")
 
 
 def check_remote_path(conn: Any, path: str) -> None:
@@ -298,7 +289,11 @@ class ExternalTableManager:
                     f"the server sent an invalid log file name {filename!r}")
             suffix = {1: ".nzlog", 2: ".nzbad", 3: ".nzstats"}.get(logType, "")
             fullpath = os.path.join(logDir, name + suffix)
-            fh = await asyncio.to_thread(_open_binary_update, fullpath)
+            # Keep ``open`` passed directly to ``to_thread``; typing the mode as
+            # Any avoids mypy 2.5 resolving the callable to the text-only open
+            # overload inside the generic helper.
+            mode: Any = "wb+"
+            fh = await asyncio.to_thread(open, fullpath, mode)
         except OSError as exc:
             # Refused or unopenable: the file's data is still read and discarded,
             # so the session stays in sync.
