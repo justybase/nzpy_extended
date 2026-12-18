@@ -4,36 +4,2704 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sales Network MIS | Showcase</title>
+  <meta name="description" content="Standalone showcase of a retail sales network MIS — executive KPIs, plan pacing, branch network, advisor results and a print-ready daily brief.">
+  <meta name="theme-color" content="#0f2530">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f7c8c'/%3E%3Cpath d='M8 21V11m0 6 5-5 4 4 7-8' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <script>
+    /* Apply the saved or OS theme before first paint to avoid a flash. */
+    (function () {
+      var theme = null;
+      try { theme = localStorage.getItem("mis-showcase-theme"); } catch (e) { /* private mode */ }
+      if (theme !== "dark" && theme !== "light") {
+        theme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      }
+      document.documentElement.setAttribute("data-theme", theme);
+    })();
+  </script>
   <style>
-    :root{--nav:#152542;--nav2:#244f91;--ink:#1d2b3d;--muted:#647792;--canvas:#f3f6fa;--line:#dbe3ed;--blue:#2d62aa;--green:#42a66f;--orange:#d9852d;--red:#d45d62;--white:#fff;--shadow:0 2px 7px #253b5810}
-    *{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--ink);font:13px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}button,select{font:inherit}button{cursor:pointer}button:focus-visible,select:focus-visible{outline:3px solid #7ab9e8;outline-offset:2px}
-    .app{display:flex;min-height:100vh}.sidebar{width:214px;flex:none;background:var(--nav);color:#b7c6dc;display:flex;flex-direction:column;min-height:100vh}.brand{display:flex;gap:10px;align-items:center;padding:14px;border-bottom:1px solid #ffffff12}.mark{display:grid;place-items:center;width:35px;height:35px;border-radius:7px;background:#2c5da2;color:#fff;font-weight:800}.brand strong{display:block;color:white;font-size:13px}.brand small{color:#8194b4;font-size:10px}.nav{padding:9px 7px;flex:1}.nav h3{margin:14px 9px 5px;color:#7085aa;font-size:10px;font-weight:500;letter-spacing:.8px;text-transform:uppercase}.nav button{display:block;width:100%;border:0;border-radius:6px;background:transparent;color:#b8c7dc;text-align:left;padding:7px 10px;margin:2px 0;font-size:12px}.nav button:hover,.nav button.active{background:var(--nav2);color:#fff}.side-note{border-top:1px solid #ffffff12;padding:12px 13px;color:#8499ba;font-size:10px}.side-note b{display:block;color:#fff;margin-bottom:5px}.main{min-width:0;flex:1;padding:19px 18px 38px}.top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:14px}.eyebrow{color:#6a83a7;font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase}.top h1{margin:3px 0 2px;font-size:24px;letter-spacing:-.5px}.subtitle{color:var(--muted);font-size:12px}.filters{display:flex;align-items:end;gap:10px;flex-wrap:wrap;padding:10px 12px;background:#fff;border:1px solid var(--line);border-radius:7px;box-shadow:var(--shadow);margin-bottom:15px}.filters label{display:grid;gap:4px;color:var(--muted);font-size:10px;font-weight:700}.filters select{min-width:130px;padding:7px 8px;border:1px solid var(--line);border-radius:5px;color:var(--ink);background:#fbfcfe;font-size:12px}.filters .badge{align-self:center;margin-left:auto;padding:7px 10px;border-radius:16px;background:#edf3fb;color:#245591;font-weight:700;font-size:11px}.button{border:1px solid var(--line);border-radius:5px;background:#fff;color:var(--ink);padding:7px 11px;font-size:11px}.button.primary{border-color:var(--blue);background:var(--blue);color:#fff}.button:hover{filter:brightness(.97)}.portfolio-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 13px;margin-bottom:15px;border:1px solid #cbd9eb;border-radius:7px;background:#eaf1fb;color:#315478}.portfolio-bar strong{display:block;color:var(--nav);font-size:12px}.portfolio-bar span{font-size:11px}.portfolio-links{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.portfolio-links a{color:var(--blue);font-size:11px;font-weight:700;text-decoration:none}.portfolio-links a:hover{text-decoration:underline}.portfolio-links .button{padding:5px 8px;background:#fff;font-size:10px}.kpis{display:grid;grid-template-columns:repeat(5,minmax(130px,1fr));gap:10px;margin-bottom:15px}.kpi,.card{background:var(--white);border:1px solid var(--line);border-radius:7px;box-shadow:var(--shadow)}.kpi{padding:13px 14px;min-height:91px}.kpi-label{color:#7387a3;font-size:10px;letter-spacing:.5px;text-transform:uppercase}.kpi-value{margin-top:7px;font-size:22px;font-weight:750;letter-spacing:-.5px}.kpi-delta{margin-top:4px;color:var(--green);font-size:10px}.kpi-delta.warn{color:var(--red)}.grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(300px,1fr);gap:12px}.card{overflow:hidden}.head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:14px 15px 8px}.head h2{margin:0;font-size:13px}.head p{margin:3px 0 0;color:var(--muted);font-size:11px}.chart{padding:0 12px 11px}.chart svg{display:block;width:100%;height:245px}.legend{display:flex;gap:12px;color:var(--muted);font-size:10px}.legend i{display:inline-block;width:9px;height:9px;margin-right:4px;background:var(--blue)}.legend i.plan{background:var(--green)}.mix{display:grid;grid-template-columns:170px 1fr;gap:10px;align-items:center;padding:4px 16px 20px}.donut{width:148px;height:148px;border-radius:50%;background:conic-gradient(var(--blue) 0 45%,var(--green) 45% 72%,var(--orange) 72% 91%,#bf6b78 91%);display:grid;place-items:center;margin:auto}.donut:after{content:"";width:89px;height:89px;border-radius:50%;background:#fff;position:absolute}.donut span{position:relative;z-index:1;color:var(--muted);font-size:10px;text-align:center}.donut strong{display:block;color:var(--ink);font-size:18px}.mix-list{display:grid;gap:9px}.mix-item{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:11px}.mix-item i{width:9px;height:9px;border-radius:2px}.mix-item b{margin-left:auto;color:var(--ink)}.section{margin-top:12px}.table-wrap{overflow:auto}.table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.table th{background:#f5f8fc;color:#7387a3;text-align:left;text-transform:uppercase;letter-spacing:.5px;font-size:9px;padding:9px 14px;white-space:nowrap}.table td{padding:10px 14px;border-top:1px solid #edf1f6;white-space:nowrap}.table tr:hover td{background:#f8fbff}.rank{display:inline-grid;place-items:center;width:22px;height:22px;margin-right:8px;border-radius:4px;background:#edf3fb;color:var(--blue);font-size:10px;font-weight:700}.status{padding:4px 7px;border-radius:12px;background:#eaf6ef;color:#27804f;font-size:10px;font-weight:700}.status.watch{background:#fff5e5;color:#a56a1b}.action-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:14px}.action{padding:12px;border-left:3px solid #a9b8ca;background:#f6f8fb}.action.good{border-color:var(--green);background:#edf8f1}.action.warn{border-color:var(--orange);background:#fff7e9}.action strong{display:block;font-size:11px}.action span{display:block;margin-top:5px;color:var(--muted);font-size:11px}.portfolio-panel{margin-bottom:12px}.portfolio-panel .head{padding-bottom:11px}.portfolio-copy{padding:0 15px 14px;color:var(--muted);font-size:11px}.portfolio-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:0 14px 14px}.portfolio-tile{padding:12px;border:1px solid var(--line);background:#f8fafc;border-radius:5px}.portfolio-tile strong{display:block;color:var(--nav);font-size:11px}.portfolio-tile span{display:block;margin-top:5px;color:var(--muted);font-size:10px}.funnel{display:grid;gap:8px;padding:0 15px 15px}.funnel-row{display:grid;gap:4px}.funnel-label{display:flex;justify-content:space-between;color:var(--muted);font-size:10px}.funnel-track{height:9px;border-radius:6px;background:#e6ecf4;overflow:hidden}.funnel-track i{display:block;height:100%;border-radius:6px;background:var(--blue)}.hidden{display:none!important}.toast{position:fixed;right:18px;bottom:18px;padding:11px 15px;border-radius:6px;background:#202b3e;color:#fff;box-shadow:0 8px 24px #15254240;font-size:12px}
-    @media(max-width:1050px){.kpis{grid-template-columns:repeat(3,1fr)}.grid{grid-template-columns:1fr}}@media(max-width:720px){.app{display:block}.sidebar{width:100%;min-height:auto}.brand{padding:10px 14px}.nav{display:flex;overflow:auto;gap:4px;padding:8px}.nav h3,.side-note{display:none}.nav button{white-space:nowrap;width:auto}.main{padding:15px 12px 28px}.kpis{grid-template-columns:repeat(2,1fr)}.filters .badge{margin-left:0}.mix{grid-template-columns:1fr}.action-grid{grid-template-columns:1fr}.top h1{font-size:21px}}
+    /* ============================================================================
+       Sales Network MIS | Showcase — design tokens mirrored from the example 11
+       MIS dashboard (static/style.css): light and dark themes from the same
+       variables, teal accent, deep-teal sidebar, rounded cards and crisp inputs.
+       ============================================================================ */
+    :root {
+      color-scheme: light;
+      --sidebar-w: 236px;
+      --bg: #eef2f6;
+      --bg-accent: #dceef0;
+      --panel: #ffffff;
+      --panel-2: #f7f9fc;
+      --panel-3: #eef3f8;
+      --border: #e0e7ee;
+      --border-strong: #c9d5e0;
+      --text: #17252f;
+      --text-soft: #2f4353;
+      --muted: #61788a;
+      --muted-2: #8b9bab;
+      --accent: #0f7c8c;
+      --accent-2: #0a5f6c;
+      --accent-3: #49b3bd;
+      --accent-soft: #e2f2f4;
+      --accent-softer: #f1f9fa;
+      --accent-contrast: #ffffff;
+      --good: #1c8760;
+      --good-soft: #e5f5ee;
+      --warn: #96680f;
+      --warn-soft: #fbf2df;
+      --bad: #bd4550;
+      --bad-soft: #fbeaeb;
+      --info: #2f6fb0;
+      --info-soft: #e8f1fa;
+      --sidebar-bg: #0f2530;
+      --sidebar-bg-2: #163541;
+      --sidebar-line: rgba(255, 255, 255, .08);
+      --sidebar-text: #b7c8d6;
+      --sidebar-muted: #7f97a6;
+      --sidebar-active: #1e4753;
+      --sidebar-accent: #6fd0cf;
+      --radius: 14px;
+      --radius-sm: 9px;
+      --radius-pill: 999px;
+      --shadow-xs: 0 1px 2px rgba(15, 37, 48, .05);
+      --shadow: 0 1px 2px rgba(15, 37, 48, .04), 0 10px 24px -18px rgba(15, 37, 48, .35);
+      --shadow-md: 0 2px 4px rgba(15, 37, 48, .05), 0 18px 40px -24px rgba(15, 37, 48, .40);
+      --shadow-lg: 0 30px 70px -30px rgba(15, 37, 48, .45);
+      --ring: 0 0 0 3px rgba(15, 124, 140, .35);
+      --transition: .16s ease;
+      --chart-grid: #e9eef3;
+      --chart-tick: #77899a;
+      --chart-plan: #6f76d8;
+      --chart-prev: #d99a2b;
+      --font-sans: "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Menlo, Consolas, monospace;
+    }
+
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #0b141c;
+      --bg-accent: #0e2a33;
+      --panel: #111e29;
+      --panel-2: #16242f;
+      --panel-3: #1b2c39;
+      --border: #223443;
+      --border-strong: #31485a;
+      --text: #e8f0f5;
+      --text-soft: #c8d6e0;
+      --muted: #8ba1af;
+      --muted-2: #6f8697;
+      --accent: #35b3bd;
+      --accent-2: #57c9d1;
+      --accent-3: #6fd0cf;
+      --accent-soft: #12323a;
+      --accent-softer: #102831;
+      --accent-contrast: #052026;
+      --good: #46c491;
+      --good-soft: #102e27;
+      --warn: #e0b455;
+      --warn-soft: #33270f;
+      --bad: #f08a92;
+      --bad-soft: #371c20;
+      --info: #7db4ea;
+      --info-soft: #12283d;
+      --sidebar-bg: #080f15;
+      --sidebar-bg-2: #0f1d26;
+      --sidebar-line: rgba(255, 255, 255, .07);
+      --sidebar-text: #a9bdcb;
+      --sidebar-muted: #6f8697;
+      --sidebar-active: #16333d;
+      --sidebar-accent: #6fd0cf;
+      --shadow-xs: 0 1px 2px rgba(0, 0, 0, .4);
+      --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 12px 28px -20px rgba(0, 0, 0, .9);
+      --shadow-md: 0 2px 6px rgba(0, 0, 0, .4), 0 22px 46px -26px rgba(0, 0, 0, .95);
+      --shadow-lg: 0 34px 80px -34px rgba(0, 0, 0, .95);
+      --ring: 0 0 0 3px rgba(53, 179, 189, .45);
+      --chart-grid: rgba(255, 255, 255, .08);
+      --chart-tick: #8ba1af;
+      --chart-plan: #8f95f0;
+      --chart-prev: #e0ad4a;
+    }
+
+    /* ------------------------------------------------------------------- base */
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      transition: background var(--transition), color var(--transition);
+    }
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(900px 420px at 100% -8%, var(--bg-accent) 0, transparent 62%),
+        radial-gradient(760px 360px at 14% 108%, var(--accent-softer) 0, transparent 60%);
+      opacity: .9;
+    }
+    button, select, input { font: inherit; color: inherit; }
+    button, a, select { -webkit-tap-highlight-color: transparent; }
+    button { cursor: pointer; }
+    button:focus-visible, a:focus-visible, select:focus-visible, [tabindex]:focus-visible {
+      outline: 3px solid var(--accent-3);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+    ::selection { background: var(--accent); color: var(--accent-contrast); }
+
+    .skip-link {
+      position: fixed; left: 16px; top: -70px; z-index: 200;
+      background: var(--panel); padding: 11px 16px; color: var(--accent);
+      border: 1px solid var(--border); border-radius: var(--radius-sm);
+      box-shadow: var(--shadow-md); transition: top var(--transition);
+      font-weight: 600; text-decoration: none;
+    }
+    .skip-link:focus { top: 12px; }
+
+    select {
+      appearance: none;
+      -webkit-appearance: none;
+      min-width: 136px;
+      height: 32px;
+      padding: 4px 30px 4px 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: 3px;
+      background-color: var(--panel-2);
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%237a8fa0' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 9px center;
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: border-color var(--transition), box-shadow var(--transition), background-color var(--transition);
+    }
+    select:hover { border-color: var(--accent); }
+    select:focus-visible { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
+
+    /* --------------------------------------------------------------- buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 32px;
+      padding: 6px 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--panel);
+      color: var(--text-soft);
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.35;
+      text-decoration: none;
+      white-space: nowrap;
+      transition: background var(--transition), border-color var(--transition), color var(--transition), box-shadow var(--transition);
+    }
+    .btn svg { width: 14px; height: 14px; flex-shrink: 0; }
+    .btn:hover { background: var(--panel-3); border-color: var(--border-strong); color: var(--text); }
+    .btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-contrast);
+    }
+    .btn.primary:hover {
+      background: var(--accent-2);
+      border-color: var(--accent-2);
+      color: var(--accent-contrast);
+      box-shadow: 0 8px 20px -12px var(--accent);
+    }
+    .btn.tonal {
+      background: var(--accent-soft);
+      border-color: transparent;
+      color: var(--accent);
+    }
+    .btn.tonal:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+    :root[data-theme="dark"] .btn.primary:hover { background: var(--accent-3); border-color: var(--accent-3); }
+    .btn[disabled] { opacity: .45; cursor: default; pointer-events: none; }
+
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--panel);
+      color: var(--muted);
+      transition: color var(--transition), border-color var(--transition), background var(--transition);
+    }
+    .icon-btn:hover { color: var(--text); background: var(--panel-3); }
+    .icon-btn svg { width: 16px; height: 16px; }
+    :root[data-theme="dark"] .icon-btn .icon-moon,
+    :root:not([data-theme="dark"]) .icon-btn .icon-sun { display: none; }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--panel-3);
+      color: var(--muted);
+      font-size: 10.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: var(--radius-pill);
+      font-size: 10.5px;
+      font-weight: 650;
+      line-height: 1.25;
+      white-space: nowrap;
+    }
+    .pill::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+    .pill.good { background: var(--good-soft); color: var(--good); }
+    .pill.warn { background: var(--warn-soft); color: var(--warn); }
+    .pill.bad { background: var(--bad-soft); color: var(--bad); }
+    .pill.info { background: var(--info-soft); color: var(--info); }
+
+    /* ------------------------------------------------------------------- app */
+    .app { display: flex; min-height: 100vh; }
+
+    .sidebar {
+      width: var(--sidebar-w);
+      flex: 0 0 var(--sidebar-w);
+      height: 100vh;
+      position: sticky;
+      top: 0;
+      display: flex;
+      flex-direction: column;
+      background: linear-gradient(180deg, var(--sidebar-bg) 0%, var(--sidebar-bg-2) 100%);
+      color: var(--sidebar-text);
+      z-index: 20;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 12px;
+      border-bottom: 1px solid var(--sidebar-line);
+      flex-shrink: 0;
+    }
+    .brand-logo {
+      display: grid;
+      place-items: center;
+      width: 34px;
+      height: 34px;
+      flex-shrink: 0;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, .18);
+      background: linear-gradient(140deg, #2b8193, #1e6070);
+      color: #fff;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: .4px;
+    }
+    .brand-title { color: #fff; font-size: 12.5px; font-weight: 700; line-height: 1.3; }
+    .brand-sub { color: #9cb5c0; font-size: 9.5px; margin-top: 1px; line-height: 1.3; }
+    .menu-toggle { display: none; }
+
+    .menu {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 8px 10px;
+      scrollbar-width: thin;
+      scrollbar-color: var(--sidebar-active) transparent;
+    }
+    .menu::-webkit-scrollbar { width: 8px; }
+    .menu::-webkit-scrollbar-thumb { background: var(--sidebar-active); border-radius: 8px; }
+    .menu-sep {
+      padding: 14px 8px 6px;
+      color: var(--sidebar-muted);
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: .9px;
+      text-transform: uppercase;
+    }
+    .menu-item {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      width: 100%;
+      margin: 0 0 2px;
+      padding: 8px 10px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--sidebar-text);
+      font-size: 12.5px;
+      font-weight: 500;
+      text-align: left;
+      transition: background var(--transition), color var(--transition);
+    }
+    .menu-item:hover { background: rgba(255, 255, 255, .07); color: #fff; }
+    .menu-item.active {
+      background: var(--sidebar-active);
+      color: #fff;
+      font-weight: 650;
+      box-shadow: inset 2px 0 var(--sidebar-accent);
+    }
+    .menu-icon { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; flex-shrink: 0; opacity: .78; }
+    .menu-icon svg { width: 15px; height: 15px; display: block; }
+    .menu-item.active .menu-icon { opacity: 1; color: var(--sidebar-accent); }
+    .menu-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .side-note {
+      margin: 0;
+      padding: 12px 14px 14px;
+      border-top: 1px solid var(--sidebar-line);
+      flex-shrink: 0;
+      font-size: 10px;
+      line-height: 1.55;
+      color: var(--sidebar-muted);
+    }
+    .side-note-title {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 5px;
+      color: #fff;
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: .6px;
+      text-transform: uppercase;
+    }
+    .pulse {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--sidebar-accent);
+      box-shadow: 0 0 0 3px rgba(111, 208, 207, .18);
+      flex-shrink: 0;
+    }
+    .side-note-meta { color: #a9bdcb; font-size: 10.5px; line-height: 1.5; }
+    .side-note-tag { margin-top: 6px; color: var(--sidebar-muted); font-size: 9.5px; }
+
+    /* ------------------------------------------------------------------ main */
+    .main { flex: 1; min-width: 0; padding: 28px 32px 48px; }
+
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 18px;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
+    }
+    .topbar-copy { flex: 1 1 420px; min-width: 0; }
+    .page-eyebrow {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 650;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+    }
+    .page-eyebrow span { color: var(--border-strong); }
+    .topbar h1 {
+      margin: 0 0 8px;
+      font-size: 30px;
+      font-weight: 650;
+      letter-spacing: -.9px;
+      line-height: 1.15;
+    }
+    .page-subtitle { max-width: 820px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+    .topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 4px; }
+
+    /* --------------------------------------------------------------- toolbar */
+    .toolbar {
+      display: flex;
+      align-items: flex-end;
+      flex-wrap: wrap;
+      gap: 10px 14px;
+      margin-bottom: 18px;
+      padding: 10px 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      background: var(--panel);
+      box-shadow: var(--shadow-xs);
+    }
+    .toolbar label, .subbar label, .brief-toolbar label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      color: var(--muted);
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: .55px;
+      text-transform: uppercase;
+    }
+    .subbar label, .brief-toolbar label { flex-direction: row; align-items: center; gap: 8px; }
+    .toolbar select { min-width: 138px; }
+    .toolbar-reset {
+      min-height: 32px;
+      padding: 5px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .toolbar-reset:hover { background: var(--panel-3); color: var(--text); }
+    .toolbar-spacer { flex: 1 1 auto; }
+    .user-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 11px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-pill);
+      background: var(--accent-softer);
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.35;
+      white-space: nowrap;
+    }
+    .user-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--good);
+      box-shadow: 0 0 0 2px var(--good-soft);
+      flex-shrink: 0;
+    }
+
+    /* ------------------------------------------------------------ case strip */
+    .case-strip {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+      padding: 12px 16px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: linear-gradient(90deg, var(--accent-softer) 0%, var(--panel) 68%);
+    }
+    :root[data-theme="dark"] .case-strip { background: linear-gradient(90deg, rgba(53, 179, 189, .10) 0%, var(--panel) 68%); }
+    .case-copy { min-width: 0; flex: 1 1 360px; }
+    .case-eyebrow { margin-bottom: 2px; color: var(--accent); font-size: 9.5px; font-weight: 700; letter-spacing: .9px; text-transform: uppercase; }
+    .case-title { color: var(--text); font-size: 13px; font-weight: 650; line-height: 1.35; }
+    .case-text { margin-top: 2px; color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+    .case-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    /* ------------------------------------------------------------------ KPIs */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .kpi-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .kpi {
+      position: relative;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      padding: 16px 16px 15px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--panel);
+      box-shadow: var(--shadow-xs);
+      transition: box-shadow var(--transition), transform var(--transition), border-color var(--transition);
+    }
+    .kpi:hover { transform: translateY(-1px); border-color: var(--border-strong); box-shadow: var(--shadow); }
+    .kpi::after {
+      content: "";
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--muted-2);
+    }
+    .kpi[data-status="good"]::after { background: var(--good); box-shadow: 0 0 0 3px var(--good-soft); }
+    .kpi[data-status="warn"]::after { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+    .kpi[data-status="bad"]::after { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }
+    .kpi[data-status="info"]::after { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .kpi-label {
+      padding-right: 16px;
+      color: var(--muted);
+      font-size: 10.5px;
+      font-weight: 650;
+      letter-spacing: .6px;
+      line-height: 1.4;
+      text-transform: uppercase;
+    }
+    .kpi-value {
+      margin-top: 8px;
+      font-size: 26px;
+      font-weight: 650;
+      letter-spacing: -.8px;
+      line-height: 1.15;
+      font-variant-numeric: tabular-nums;
+    }
+    .kpi-value.accent { color: var(--accent); }
+    .kpi-value.warn { color: var(--warn); }
+    .kpi-value.bad { color: var(--bad); }
+    .kpi-delta {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.45;
+    }
+    .delta { display: inline-flex; align-items: center; gap: 3px; color: var(--good); font-weight: 650; white-space: nowrap; }
+    .delta.bad { color: var(--bad); }
+    .delta.neutral { color: var(--muted); font-weight: 600; }
+    .delta svg { width: 11px; height: 11px; flex-shrink: 0; }
+    .delta-note { color: var(--muted); }
+    .kpi-foot {
+      margin-top: 8px;
+      padding-top: 9px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 10.5px;
+      line-height: 1.45;
+    }
+
+    /* ----------------------------------------------------------------- cards */
+    .card {
+      margin-bottom: 18px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--panel);
+      box-shadow: var(--shadow-xs);
+      overflow: hidden;
+      transition: box-shadow var(--transition);
+    }
+    .card:hover { box-shadow: var(--shadow); }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 15px 20px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(180deg, var(--panel-2), var(--panel));
+    }
+    .card-head h2 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -.2px; line-height: 1.3; }
+    .card-sub { margin-top: 3px; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+    .card-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .card-body { padding: 18px 20px 20px; }
+    .chart-body { padding: 14px 16px 14px; }
+
+    .overview-grid, .split-grid { display: grid; gap: 16px; margin-bottom: 18px; align-items: stretch; }
+    .overview-grid { grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); }
+    .split-grid { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); }
+    .overview-grid > .card, .split-grid > .card { margin-bottom: 0; display: flex; flex-direction: column; }
+    .overview-grid .chart-card .card-body, .split-grid .chart-body { display: flex; flex-direction: column; flex: 1; }
+
+    /* ---------------------------------------------------------------- charts */
+    .chart-host { width: 100%; min-width: 0; flex: 1; display: flex; align-items: center; }
+    .chart-svg { display: block; width: 100%; height: auto; overflow: visible; font-family: inherit; }
+    .chart-svg .c-grid { stroke: var(--chart-grid); stroke-width: 1; }
+    .chart-svg .c-base { stroke: var(--border-strong); stroke-width: 1; }
+    .chart-svg .c-tick { fill: var(--chart-tick); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+    .chart-svg .c-line-actual { fill: none; stroke: var(--accent); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+    .chart-svg .c-line-plan { fill: none; stroke: var(--chart-plan); stroke-width: 2.1; stroke-linecap: round; stroke-dasharray: 6 5; }
+    .chart-svg .c-line-prev { fill: none; stroke: var(--chart-prev); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .chart-svg .c-area { pointer-events: none; }
+    .chart-svg .c-point { fill: var(--panel); stroke: var(--accent); stroke-width: 2.2; }
+    .chart-svg .c-point-plan { fill: var(--panel); stroke: var(--chart-plan); stroke-width: 2; }
+    .chart-svg .c-point-prev { fill: var(--panel); stroke: var(--chart-prev); stroke-width: 2; }
+    .chart-svg .c-tag rect { fill: var(--text); }
+    .chart-svg .c-tag text { fill: var(--panel); font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .chart-svg .c-bar { fill: var(--accent); transition: opacity var(--transition); }
+    .chart-svg .c-bar.is-dim { fill: var(--border-strong); opacity: .55; }
+    .chart-svg .c-bar-value { fill: var(--text); font-size: 11.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .chart-svg .c-bar-value.is-dim { fill: var(--muted); }
+    .grad-accent-top { stop-color: var(--accent); stop-opacity: .24; }
+    .grad-accent-bottom { stop-color: var(--accent); stop-opacity: 0; }
+    .grad-plan-top { stop-color: var(--chart-plan); stop-opacity: .12; }
+    .grad-plan-bottom { stop-color: var(--chart-plan); stop-opacity: 0; }
+
+    .chart-legend {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px 20px;
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 11.5px;
+      font-weight: 500;
+    }
+    .chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .dot-teal { background: var(--accent); }
+    .dot-plan { background: var(--chart-plan); }
+    .dot-prev { background: var(--chart-prev); }
+    .dash { display: inline-block; width: 16px; height: 0; border-top: 2px dashed var(--chart-plan); }
+
+    /* ------------------------------------------------------------ product mix */
+    .mix-layout {
+      display: grid;
+      grid-template-columns: 176px minmax(0, 1fr);
+      gap: 20px;
+      align-items: center;
+      padding: 20px 20px 22px;
+      flex: 1;
+    }
+    .donut-wrap { display: grid; place-items: center; }
+    .donut {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 172px;
+      height: 172px;
+      border-radius: 50%;
+      box-shadow: inset 0 0 0 1px rgba(15, 37, 48, .06);
+    }
+    .donut::after {
+      content: "";
+      position: absolute;
+      inset: 27px;
+      border-radius: 50%;
+      background: var(--panel);
+      box-shadow: 0 1px 6px rgba(15, 37, 48, .08);
+    }
+    .donut-center { position: relative; z-index: 1; padding: 0 14px; text-align: center; }
+    .donut-center strong { display: block; font-size: 18px; font-weight: 650; letter-spacing: -.4px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+    .donut-center span { display: block; margin-top: 2px; color: var(--muted); font-size: 9.5px; letter-spacing: .45px; text-transform: uppercase; }
+    .mix-list { display: grid; gap: 11px; }
+    .mix-item { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 9px; align-items: center; }
+    .mix-item i { width: 10px; height: 10px; border-radius: 3px; }
+    .mix-name { display: flex; flex-direction: column; color: var(--text-soft); font-size: 12px; font-weight: 600; line-height: 1.35; }
+    .mix-name small { margin-top: 1px; color: var(--muted); font-size: 10.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+    .mix-item b { color: var(--text); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+
+    /* ---------------------------------------------------------------- tables */
+    .table-wrap { overflow-x: auto; scrollbar-width: thin; }
+    .table-wrap::-webkit-scrollbar { height: 9px; }
+    .table-wrap::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 8px; border: 2px solid var(--panel); }
+    .data-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    .data-table th {
+      padding: 11px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 650;
+      letter-spacing: .55px;
+      text-align: left;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .data-table th.num, .data-table td.num { text-align: right; }
+    .data-table td {
+      padding: 11px 16px;
+      border-bottom: 1px solid var(--border);
+      font-size: 12.5px;
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+    .data-table tbody tr:nth-child(even) td { background: var(--panel-2); }
+    .data-table tbody tr { transition: background var(--transition); }
+    .data-table tbody tr:hover td { background: var(--accent-softer); }
+    .data-table tbody tr:last-child td { border-bottom: 0; }
+    .data-table tfoot td {
+      padding: 11px 16px;
+      border-top: 1px solid var(--border-strong);
+      background: var(--panel-2);
+      font-size: 12.5px;
+      font-weight: 650;
+      white-space: nowrap;
+    }
+    .data-table tfoot .cell-sub { font-weight: 400; }
+    .data-table td b { font-weight: 650; }
+    .branch-table { min-width: 700px; }
+    .advisor-table { min-width: 640px; }
+    .watch-table { min-width: 660px; }
+
+    .sort-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      width: 100%;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: inherit;
+      font: inherit;
+      font-weight: inherit;
+      letter-spacing: inherit;
+      text-transform: inherit;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .data-table th.num .sort-btn { justify-content: flex-end; }
+    .sort-btn:hover { color: var(--text); }
+    .sort-btn .sort-arrow { font-size: 9px; line-height: 1; opacity: .45; }
+    .sort-btn.is-active { color: var(--accent); }
+    .sort-btn.is-active .sort-arrow { opacity: 1; }
+
+    .branch-cell { display: flex; align-items: center; gap: 10px; }
+    .rank {
+      display: inline-grid;
+      place-items: center;
+      width: 24px;
+      height: 24px;
+      flex-shrink: 0;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 10.5px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .cell-main { min-width: 0; }
+    .cell-main strong { display: block; font-weight: 650; line-height: 1.35; }
+    .cell-sub { display: block; margin-top: 2px; color: var(--muted); font-size: 10.5px; font-weight: 400; line-height: 1.4; }
+
+    .att-cell { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
+    .att-cell b { min-width: 46px; text-align: right; font-weight: 650; }
+    .mini-bar {
+      display: inline-block;
+      width: 56px;
+      height: 6px;
+      flex-shrink: 0;
+      border-radius: var(--radius-pill);
+      background: var(--panel-3);
+      overflow: hidden;
+    }
+    .mini-bar i { display: block; height: 100%; border-radius: inherit; transition: width .45s ease; }
+    .mini-bar.good i, .mini-bar.none i { background: linear-gradient(90deg, var(--accent), var(--accent-3)); }
+    .mini-bar.warn i { background: linear-gradient(90deg, var(--warn), #d8aa4d); }
+    .mini-bar.bad i { background: linear-gradient(90deg, var(--bad), #df7b83); }
+    .mini-bar.wide { display: block; width: 100%; height: 7px; }
+    .impact.good { color: var(--good); }
+    .impact.bad { color: var(--bad); }
+
+    .advisor-table tbody tr.is-selected td { background: var(--accent-soft); }
+    .advisor-table tbody tr.is-selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+    .advisor-table tbody tr.is-selected:hover td { background: var(--accent-soft); }
+    .advisor-link {
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--text);
+      font: inherit;
+      font-weight: 650;
+      text-align: left;
+      cursor: pointer;
+    }
+    .advisor-link:hover { color: var(--accent); text-decoration: underline; }
+    .advisor-link[aria-pressed="true"] { color: var(--accent); }
+    .empty { padding: 30px 22px; text-align: center; color: var(--muted); font-size: 12.5px; }
+
+    /* ------------------------------------------------------------- insights */
+    .insight-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      padding: 18px 20px 20px;
+    }
+    .insight {
+      padding: 14px 16px;
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--muted-2);
+      border-radius: 10px;
+      background: var(--panel-2);
+      min-width: 0;
+    }
+    .insight.good { border-left-color: var(--good); background: var(--good-soft); }
+    .insight.warn { border-left-color: var(--warn); background: var(--warn-soft); }
+    .insight.bad { border-left-color: var(--bad); background: var(--bad-soft); }
+    .insight.info { border-left-color: var(--accent); background: var(--accent-softer); }
+    .insight-kicker { margin-bottom: 4px; color: var(--muted); font-size: 9.5px; font-weight: 700; letter-spacing: .65px; text-transform: uppercase; }
+    .insight-title { display: block; color: var(--text); font-size: 13px; font-weight: 650; line-height: 1.35; }
+    .insight p { margin: 5px 0 0; color: var(--text-soft); font-size: 12px; line-height: 1.55; }
+    .insight-action { margin-top: 9px; color: var(--accent); font-size: 11.5px; font-weight: 600; line-height: 1.45; }
+    .insight-action span { display: inline-block; margin-left: 2px; }
+
+    /* ---------------------------------------------------------------- funnel */
+    .funnel { display: grid; gap: 16px; }
+    .funnel-row { display: grid; gap: 7px; }
+    .funnel-label { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+    .funnel-name { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 12.5px; font-weight: 650; line-height: 1.35; }
+    .funnel-share {
+      display: inline-flex;
+      padding: 2px 7px;
+      border-radius: var(--radius-pill);
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 10px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .funnel-label small { display: block; margin-top: 2px; color: var(--muted); font-size: 10.5px; line-height: 1.35; }
+    .funnel-nums { text-align: right; }
+    .funnel-nums b { display: block; color: var(--text); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .funnel-nums small { display: block; margin-top: 2px; color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+    .funnel-track { height: 14px; border-radius: 8px; background: var(--panel-3); overflow: hidden; }
+    .funnel-track i { display: block; height: 100%; border-radius: 8px; background: linear-gradient(90deg, var(--accent), var(--accent-3)); transition: width .45s ease; }
+    .funnel-row:nth-child(2) .funnel-track i { opacity: .84; }
+    .funnel-row:nth-child(3) .funnel-track i { opacity: .68; }
+    .funnel-row:nth-child(4) .funnel-track i { opacity: .52; }
+
+    /* ------------------------------------------------------------------ pace */
+    .pace-rows { display: grid; gap: 16px; margin-bottom: 18px; }
+    .pace-row-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 6px; color: var(--muted); font-size: 12px; }
+    .pace-row-head b { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; }
+    .pace-row-head b.good { color: var(--good); }
+    .pace-row-head b.warn { color: var(--warn); }
+    .pace-row-head b.bad { color: var(--bad); }
+    .pace-track { position: relative; height: 10px; border-radius: var(--radius-pill); background: var(--panel-3); }
+    .pace-track > i { display: block; height: 100%; border-radius: var(--radius-pill); background: linear-gradient(90deg, var(--accent), var(--accent-3)); transition: width .45s ease; }
+    .pace-track.muted > i { background: linear-gradient(90deg, var(--muted-2), var(--border-strong)); }
+    .pace-track.warn > i { background: linear-gradient(90deg, var(--warn), #d8aa4d); }
+    .pace-track.bad > i { background: linear-gradient(90deg, var(--bad), #df7b83); }
+    .pace-target { position: absolute; top: -3px; bottom: -3px; width: 2px; border-radius: 2px; background: var(--text); opacity: .55; }
+    .pace-note { margin-top: 6px; color: var(--muted-2); font-size: 10px; }
+    .pace-stats { display: grid; gap: 9px; }
+    .pace-stat {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 2px 12px;
+      align-items: baseline;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--panel-2);
+    }
+    .pace-stat span { color: var(--muted); font-size: 11px; }
+    .pace-stat b { color: var(--text); font-size: 14px; font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
+    .pace-stat b.good { color: var(--good); }
+    .pace-stat b.bad { color: var(--bad); }
+    .pace-stat small { grid-column: 1 / -1; color: var(--muted); font-size: 10.5px; }
+
+    /* ----------------------------------------------------------- region panel */
+    .region-list { display: grid; gap: 15px; }
+    .region-row { display: grid; gap: 6px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+    .region-row:last-child { padding-bottom: 0; border-bottom: 0; }
+    .region-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+    .region-head strong { display: block; font-size: 13px; font-weight: 650; line-height: 1.35; }
+    .region-nums { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .region-nums b { font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .region-foot { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 10.5px; }
+
+    /* --------------------------------------------------------- secondary bar */
+    .subbar, .brief-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px 14px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+      padding: 10px 14px;
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      background: var(--panel);
+      box-shadow: var(--shadow-xs);
+    }
+    .subbar select, .brief-toolbar select { min-width: 250px; }
+    .subbar-note { color: var(--muted); font-size: 11.5px; }
+    .subbar-note b { color: var(--text-soft); font-weight: 600; }
+    .brief-toolbar-note { flex: 1 1 auto; color: var(--muted); font-size: 11.5px; }
+
+    /* ------------------------------------------------------------- daily brief */
+    .brief {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 28px 32px 24px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--panel);
+      box-shadow: var(--shadow);
+    }
+    .brief-kicker { color: var(--muted); font-size: 10.5px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
+    .brief-title { margin: 4px 0; font-size: 25px; font-weight: 650; letter-spacing: -.6px; line-height: 1.2; }
+    .brief-meta { color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+    .brief-rule { height: 2px; margin: 16px 0 14px; border-radius: 2px; background: var(--accent); }
+    .brief-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 5px 18px;
+      padding: 10px 14px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--panel-2);
+      color: var(--muted);
+      font-size: 11.5px;
+      line-height: 1.5;
+    }
+    .brief-strip strong { color: var(--accent); font-size: 10px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; }
+    .brief-strip span b { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; }
+    .brief-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+    .brief-tile { min-width: 0; padding: 11px 13px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); }
+    .brief-tile span { display: block; color: var(--muted); font-size: 9.5px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; line-height: 1.4; }
+    .brief-tile b { display: block; margin-top: 6px; font-size: 21px; font-weight: 650; letter-spacing: -.5px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+    .brief-tile b.accent { color: var(--accent); }
+    .brief-tile b.good { color: var(--good); }
+    .brief-tile b.warn { color: var(--warn); }
+    .brief-tile b.bad { color: var(--bad); }
+    .brief-chart { margin-top: 14px; padding: 12px 14px 10px; border: 1px solid var(--border); border-radius: 4px; }
+    .brief-chart-head strong, .brief-table-head strong { display: block; font-size: 12.5px; font-weight: 650; line-height: 1.35; }
+    .brief-chart-head span, .brief-table-head span { display: block; margin-top: 2px; color: var(--muted); font-size: 10.5px; line-height: 1.4; }
+    .brief .chart-legend { margin-top: 4px; }
+    .brief-table { margin-top: 14px; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+    .brief-table-head { padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--panel-2); }
+    .brief .data-table { min-width: 720px; }
+    .brief .data-table th { padding: 8px 10px; font-size: 9px; }
+    .brief .data-table td { padding: 7px 10px; font-size: 11px; }
+    .brief .data-table tfoot td { padding: 8px 10px; font-size: 11px; }
+    .brief .data-table tbody tr.is-latest td { background: var(--accent-softer); font-weight: 600; }
+    .brief .data-table td.good { color: var(--good); font-weight: 600; }
+    .brief .data-table td.warn { color: var(--warn); font-weight: 600; }
+    .brief .data-table td.bad { color: var(--bad); font-weight: 600; }
+    .brief-foot { margin-top: 12px; color: var(--muted-2); font-size: 10px; line-height: 1.5; }
+
+    /* ---------------------------------------------------------------- dialog */
+    .modal {
+      width: min(680px, calc(100vw - 32px));
+      max-height: min(86vh, 760px);
+      padding: 0;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      background: var(--panel);
+      color: var(--text);
+      box-shadow: var(--shadow-lg);
+      overflow: hidden;
+    }
+    .modal::backdrop { background: rgba(8, 20, 28, .55); backdrop-filter: blur(2px); }
+    .modal[open] { display: flex; flex-direction: column; animation: modal-in .2s ease both; }
+    @keyframes modal-in { from { opacity: 0; transform: translateY(8px) scale(.985); } }
+    .modal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 14px;
+      padding: 22px 24px 15px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(180deg, var(--panel-2), var(--panel));
+    }
+    .modal-eyebrow { margin-bottom: 5px; color: var(--accent); font-size: 10px; font-weight: 700; letter-spacing: .9px; text-transform: uppercase; }
+    .modal-head h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.4px; line-height: 1.25; }
+    .modal-close {
+      display: inline-grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      flex-shrink: 0;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--panel);
+      color: var(--muted);
+    }
+    .modal-close:hover { color: var(--text); background: var(--panel-3); }
+    .modal-close svg { width: 15px; height: 15px; }
+    .modal-body { padding: 18px 24px 20px; overflow-y: auto; }
+    .modal-intro { margin: 0 0 16px; color: var(--muted); font-size: 12.5px; line-height: 1.65; }
+    .modal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .modal-feature { display: flex; gap: 11px; padding: 13px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
+    .modal-feature-icon { display: grid; place-items: center; width: 30px; height: 30px; flex-shrink: 0; border-radius: 8px; background: var(--accent-soft); color: var(--accent); }
+    .modal-feature-icon svg { width: 16px; height: 16px; }
+    .modal-feature strong { display: block; font-size: 12px; font-weight: 650; line-height: 1.35; }
+    .modal-feature span { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+    .modal-note { margin-top: 14px; padding: 11px 13px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); color: var(--muted); font-size: 11px; line-height: 1.55; }
+    .modal-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 24px 18px; border-top: 1px solid var(--border); }
+    .modal-foot .btn { text-decoration: none; }
+
+    /* ----------------------------------------------------------------- toast */
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 80;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      max-width: 380px;
+      padding: 12px 16px;
+      border: 0;
+      border-left: 3px solid var(--accent-3);
+      border-radius: 9px;
+      background: #16242f;
+      color: #eef4f8;
+      box-shadow: var(--shadow-lg);
+      font-size: 12px;
+      line-height: 1.5;
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: opacity .2s ease, transform .2s ease;
+    }
+    :root[data-theme="dark"] .toast { border: 1px solid var(--border-strong); border-left: 3px solid var(--accent-3); background: #22333f; }
+    .toast.show { opacity: 1; transform: none; }
+    .toast::before {
+      content: "";
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+      margin-top: 1px;
+      background: currentColor;
+      -webkit-mask: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 8h.01M11 12h1v4h1'/%3E%3C/svg%3E");
+      mask: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 8h.01M11 12h1v4h1'/%3E%3C/svg%3E");
+    }
+    .toast.success { border-left-color: var(--good); }
+    .toast.success::before {
+      -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+      mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+    }
+
+    /* ------------------------------------------------------------ responsive */
+    @media (max-width: 1200px) {
+      .kpi-grid:not(.kpi-grid-4) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+      .kpi-grid:not(.kpi-grid-4) .kpi { grid-column: span 2; }
+      .kpi-grid:not(.kpi-grid-4) .kpi:nth-child(4),
+      .kpi-grid:not(.kpi-grid-4) .kpi:nth-child(5) { grid-column: span 3; }
+      .kpi-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 1020px) {
+      .overview-grid, .split-grid { grid-template-columns: minmax(0, 1fr); }
+      .insight-grid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+    }
+    @media (max-width: 980px) {
+      .app { flex-direction: column; }
+      .sidebar { width: 100%; height: auto; position: static; flex: 0 0 auto; }
+      .brand { padding: 12px 16px; }
+      .brand-text { flex: 1; min-width: 0; }
+      .menu-toggle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        margin-left: auto;
+        padding: 7px 13px;
+        border: 1px solid rgba(255, 255, 255, .22);
+        border-radius: var(--radius-sm);
+        background: var(--sidebar-active);
+        color: #fff;
+        font-size: 11.5px;
+        font-weight: 600;
+      }
+      .menu { display: none; padding: 8px 10px 12px; border-top: 1px solid var(--sidebar-line); }
+      .sidebar.menu-open .menu { display: block; }
+      .side-note { display: none; }
+      .main { padding: 24px 20px 40px; }
+      .data-table th, .data-table td, .data-table tfoot td { padding-left: 12px; padding-right: 12px; }
+    }
+    @media (max-width: 720px) {
+      .main { padding: 20px 14px 34px; }
+      .topbar h1 { font-size: 26px; }
+      .toolbar { align-items: stretch; }
+      .toolbar label { flex: 1 1 150px; min-width: 0; }
+      .toolbar select { width: 100%; min-width: 0; }
+      .toolbar-spacer { display: none; }
+      .toolbar-reset { order: 4; }
+      .user-badge { flex: 1 1 200px; justify-content: flex-start; white-space: normal; }
+      .mix-layout { grid-template-columns: 1fr; gap: 18px; padding: 18px 16px 20px; }
+      .mix-list { width: 100%; }
+      .card-head { padding: 14px 16px; }
+      .card-body { padding: 16px; }
+      .chart-body { padding: 12px 12px 12px; }
+      .insight-grid { padding: 16px; }
+      .subbar select, .brief-toolbar select { min-width: 0; width: 100%; }
+      .subbar label, .brief-toolbar label { flex: 1 1 100%; flex-direction: column; align-items: stretch; gap: 4px; }
+      .brief { padding: 20px 16px 18px; }
+      .brief-title { font-size: 22px; }
+      .modal-grid { grid-template-columns: 1fr; }
+      .brief-toolbar .btn { width: 100%; }
+    }
+    @media (max-width: 640px) {
+      .kpi-grid, .kpi-grid:not(.kpi-grid-4), .kpi-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .kpi-grid .kpi, .kpi-grid:not(.kpi-grid-4) .kpi, .kpi-grid-4 .kpi { grid-column: auto !important; }
+      .kpi-grid:not(.kpi-grid-4) .kpi:last-child:nth-child(odd) { grid-column: 1 / -1 !important; }
+      .kpi { padding: 14px 13px 13px; }
+      .kpi-value { font-size: 22px; }
+      .card-head { padding: 13px 14px; }
+      .case-strip { padding: 12px 14px; }
+      .case-actions { width: 100%; }
+      .case-actions .btn { flex: 1 1 160px; }
+      .brief-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .brief-tile b { font-size: 19px; }
+      .toast { left: 14px; right: 14px; bottom: 14px; max-width: none; }
+      .data-table td, .data-table th, .data-table tfoot td { padding-left: 12px; padding-right: 12px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; animation-duration: .001ms !important; scroll-behavior: auto !important; }
+    }
+
+    /* ----------------------------------------------------------------- print */
+    @media print {
+      @page { margin: 12mm; }
+      body { background: #fff !important; color: #17252f; }
+      body::before, .sidebar, .skip-link, .topbar-actions, .toolbar, .case-strip,
+      .brief-toolbar, .subbar, .toast, .modal { display: none !important; }
+      .app { display: block; }
+      .main { padding: 0 !important; }
+      .topbar { margin-bottom: 12px; }
+      body[data-view="brief"] .topbar { display: none; }
+      .view { display: none !important; }
+      .view.is-active { display: block !important; }
+      .card, .kpi { box-shadow: none !important; break-inside: avoid; }
+      .card { border-color: #d6dee5; }
+      .table-wrap { overflow: visible !important; }
+      .table-wrap::-webkit-scrollbar { display: none; }
+      .brief, .brief * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .brief { max-width: none; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: #fff; }
+      .brief-title { font-size: 22px; }
+      .brief-chart, .brief-table, .brief-tile, .brief-strip { border-color: #cfd8df; }
+      .brief .data-table { min-width: 0; }
+      .brief .data-table th { padding: 5px 6px; font-size: 8.5px; }
+      .brief .data-table td, .brief .data-table tfoot td { padding: 4px 6px; font-size: 9.5px; }
+      .brief-kpis { gap: 7px; margin-top: 10px; }
+      .brief-tile { padding: 8px 10px; }
+      .brief-tile b { font-size: 17px; margin-top: 3px; }
+      .brief-chart { margin-top: 10px; padding: 8px 10px 6px; }
+      .brief-table { margin-top: 10px; }
+      .brief-foot { margin-top: 8px; }
+      .insight-grid, .kpi-grid { break-inside: avoid; }
+    }
   </style>
 </head>
 <body>
-  <div class="app">
-    <aside class="sidebar"><div class="brand"><div class="mark">MIS</div><div><strong>Sales Network MIS</strong><small>Retail reporting showcase</small></div></div><nav class="nav"><h3>Reports</h3><button class="active" data-page="overview">Overview</button><button data-page="pipeline">Pipeline &amp; pacing</button><button data-page="branches">Branch network</button><h3>Sales force</h3><button data-page="results">My results</button><button data-page="brief">Daily brief</button></nav><div class="side-note"><b>DEMO DATASET</b>Published snapshot · 12 Aug 2026<br>Scope: Network analyst</div></aside>
-    <main class="main"><header class="top"><div><div class="eyebrow">Management information system</div><h1 id="title">Network overview</h1><div class="subtitle" id="subtitle">Executive view of retail sales performance, plan delivery and distribution capacity.</div></div><button class="button primary" id="export">Export view</button></header>
-      <section class="filters"><label>Period<select id="period"><option value="aug">August 2026</option><option value="jul">July 2026</option><option value="jun">June 2026</option></select></label><label>Region<select id="region"><option value="all">All regions</option><option value="north">North region</option><option value="south">South region</option><option value="west">West region</option></select></label><label>Channel<select id="channel"><option value="all">All channels</option><option value="branch">Branch network</option><option value="digital">Digital referrals</option></select></label><span class="badge">Signed in as Network Analyst · Demo</span></section>
-      <section class="portfolio-bar"><div><strong>Portfolio case study · Retail performance reporting</strong><span>Illustrative data, designed to demonstrate executive MIS, plan pacing and decision support.</span></div><div class="portfolio-links"><a href="https://github.com/justybase/nzpy_extended/tree/main/examples/11_mis_dashboard" target="_blank" rel="noreferrer">Source &amp; architecture ↗</a><button class="button" id="about">What this demonstrates</button></div></section>
-      <section class="kpis" id="kpis"></section><section class="grid" id="overview"><article class="card"><div class="head"><div><h2>Sales value and plan delivery</h2><p>Monthly booked sales · EUR millions</p></div><div class="legend"><span><i></i>Actual</span><span><i class="plan"></i>Plan</span></div></div><div class="chart" id="trend"></div></article><article class="card"><div class="head"><div><h2>Product mix</h2><p>Booked sales value by product group</p></div></div><div class="mix"><div class="donut"><span><strong id="mixTotal">EUR 184.2M</strong>Booked sales</span></div><div class="mix-list"><div class="mix-item"><i style="background:#2d62aa"></i>Loans <b>45%</b></div><div class="mix-item"><i style="background:#42a66f"></i>Term deposits <b>27%</b></div><div class="mix-item"><i style="background:#d9852d"></i>Investments <b>19%</b></div><div class="mix-item"><i style="background:#bf6b78"></i>Insurance <b>9%</b></div></div></div></article></section>
-      <section class="card portfolio-panel hidden" id="portfolioPanel"></section>
-      <section class="card section"><div class="head"><div><h2 id="tableTitle">Branch performance</h2><p id="tableSubtitle">Leading branches by booked value and plan attainment</p></div></div><div class="table-wrap"><table class="table"><thead><tr><th>Branch</th><th>Region</th><th>Booked value</th><th>Target attainment</th><th>New clients</th><th>Status</th></tr></thead><tbody id="rows"></tbody></table></div></section>
-      <section class="card section"><div class="head"><div><h2>Manager actions</h2><p id="actionSubtitle">Operational signals requiring a decision</p></div></div><div class="action-grid" id="actions"></div></section>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="app" id="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">MIS</div>
+        <div class="brand-text">
+          <div class="brand-title">Sales Network MIS</div>
+          <div class="brand-sub">Retail reporting showcase</div>
+        </div>
+        <button class="menu-toggle" id="menuToggle" type="button" aria-expanded="false" aria-controls="menu">Menu</button>
+      </div>
+      <nav class="menu" id="menu" aria-label="Showcase views">
+        <div class="menu-sep">Reporting</div>
+        <button type="button" class="menu-item active" data-view="overview" aria-current="page">
+          <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>
+          <span class="menu-label">Overview</span>
+        </button>
+        <button type="button" class="menu-item" data-view="pipeline">
+          <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8v5l-4 2v-7Z"/></svg></span>
+          <span class="menu-label">Pipeline &amp; pacing</span>
+        </button>
+        <button type="button" class="menu-item" data-view="branches">
+          <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V9m7 12V4m7 17v-8M3 9l9-5 9 5"/></svg></span>
+          <span class="menu-label">Branch network</span>
+        </button>
+        <div class="menu-sep">Sales force</div>
+        <button type="button" class="menu-item" data-view="results">
+          <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10m5 10V4m5 16v-7m5 7V7"/></svg></span>
+          <span class="menu-label">My results</span>
+        </button>
+        <button type="button" class="menu-item" data-view="brief">
+          <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/></svg></span>
+          <span class="menu-label">Daily brief</span>
+        </button>
+      </nav>
+      <div class="side-note">
+        <div class="side-note-title"><span class="pulse" aria-hidden="true"></span>Demo dataset</div>
+        <div class="side-note-meta">Published snapshot<br>12 Aug 2026 · Retail network</div>
+        <div class="side-note-tag">Scope: Network analyst · Illustrative data</div>
+      </div>
+    </aside>
+
+    <main class="main" id="main" tabindex="-1">
+      <header class="topbar">
+        <div class="topbar-copy">
+          <div class="page-eyebrow">Retail intelligence <span>/</span> Sales network</div>
+          <h1 id="title">Network overview</h1>
+          <div class="page-subtitle" id="subtitle">Executive view of retail sales performance, plan delivery and distribution capacity.</div>
+        </div>
+        <div class="topbar-actions">
+          <button class="icon-btn" id="themeToggle" type="button" aria-label="Switch to dark mode" title="Switch to dark mode">
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+          </button>
+          <button class="btn" id="printTop" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z"/></svg>
+            Print
+          </button>
+          <button class="btn primary" id="exportBtn" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 16v5h16v-5"/></svg>
+            Export CSV
+          </button>
+        </div>
+      </header>
+
+      <section class="toolbar" aria-label="Report filters">
+        <label for="period">Period
+          <select id="period">
+            <option value="aug">August 2026</option>
+            <option value="jul">July 2026</option>
+            <option value="jun">June 2026</option>
+          </select>
+        </label>
+        <label for="region">Region
+          <select id="region">
+            <option value="all">All regions</option>
+            <option value="north">North region</option>
+            <option value="south">South region</option>
+            <option value="west">West region</option>
+          </select>
+        </label>
+        <label for="channel">Channel
+          <select id="channel">
+            <option value="all">All channels</option>
+            <option value="branch">Branch network</option>
+            <option value="digital">Digital referrals</option>
+          </select>
+        </label>
+        <button class="toolbar-reset" id="resetFilters" type="button" disabled>Reset</button>
+        <span class="toolbar-spacer" aria-hidden="true"></span>
+        <span class="user-badge"><span class="user-dot" aria-hidden="true"></span>Signed in as Network Analyst · Demo</span>
+      </section>
+
+      <section class="case-strip" aria-label="Portfolio case study">
+        <div class="case-copy">
+          <div class="case-eyebrow">Portfolio case study</div>
+          <div class="case-title">Retail performance reporting</div>
+          <div class="case-text">Illustrative data, designed to demonstrate executive MIS, plan pacing and decision support.</div>
+        </div>
+        <div class="case-actions">
+          <a class="btn" href="https://github.com/justybase/nzpy_extended/tree/main/examples/11_mis_dashboard" target="_blank" rel="noreferrer">
+            Source &amp; architecture
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
+          </a>
+          <button class="btn tonal" id="aboutBtn" type="button">What this demonstrates</button>
+        </div>
+      </section>
+
+      <section class="kpi-grid" id="kpis" aria-label="Key performance indicators"></section>
+
+      <!-- Overview -->
+      <section class="view" data-view="overview" id="view-overview">
+        <div class="overview-grid">
+          <article class="card chart-card">
+            <div class="card-head">
+              <div>
+                <h2>Sales value and plan delivery</h2>
+                <div class="card-sub" id="trendSub">Monthly booked sales · EUR millions</div>
+              </div>
+              <span class="chip" id="trendChip">Jan – Aug 2026</span>
+            </div>
+            <div class="card-body chart-body">
+              <div class="chart-host" id="trendChart"></div>
+              <div class="chart-legend" aria-hidden="true">
+                <span><i class="dot dot-teal"></i>Actual</span>
+                <span><i class="dash"></i>Plan</span>
+              </div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>Product mix</h2>
+                <div class="card-sub" id="mixSub">Booked sales value by product group</div>
+              </div>
+            </div>
+            <div class="mix-layout" id="mixBody"></div>
+          </article>
+        </div>
+
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Branch performance</h2>
+              <div class="card-sub" id="branchSubOverview">Leading branches by booked value and plan attainment</div>
+            </div>
+            <span class="chip" id="branchChipOverview"></span>
+          </div>
+          <div class="table-wrap" id="branchTableOverview"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Manager actions</h2>
+              <div class="card-sub">Operational signals requiring a decision</div>
+            </div>
+          </div>
+          <div class="insight-grid" id="actionsOverview"></div>
+        </section>
+      </section>
+
+      <!-- Pipeline & pacing -->
+      <section class="view" data-view="pipeline" id="view-pipeline" hidden>
+        <div class="split-grid">
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>Lead-to-disbursement funnel</h2>
+                <div class="card-sub" id="funnelSub">Current month conversion across the retail sales network</div>
+              </div>
+              <span class="pill good">Healthy velocity</span>
+            </div>
+            <div class="card-body">
+              <div class="funnel" id="funnel"></div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>Run-rate control room</h2>
+                <div class="card-sub">Business-day pacing against month-end target</div>
+              </div>
+            </div>
+            <div class="card-body" id="pacing"></div>
+          </article>
+        </div>
+
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Pipeline watchlist</h2>
+              <div class="card-sub" id="watchSub">Operational signals requiring a manager decision</div>
+            </div>
+            <span class="chip" id="watchChip"></span>
+          </div>
+          <div class="table-wrap" id="watchlist"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Manager actions</h2>
+              <div class="card-sub">Pipeline decisions behind the forecast</div>
+            </div>
+          </div>
+          <div class="insight-grid" id="actionsPipeline"></div>
+        </section>
+      </section>
+
+      <!-- Branch network -->
+      <section class="view" data-view="branches" id="view-branches" hidden>
+        <div class="split-grid">
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>Sales by region</h2>
+                <div class="card-sub" id="regionChartSub">Booked sales value · EUR millions</div>
+              </div>
+              <span class="chip">EUR M</span>
+            </div>
+            <div class="card-body chart-body">
+              <div class="chart-host" id="regionChart"></div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>Regional coverage</h2>
+                <div class="card-sub">Attainment, clients and branch footprint by region</div>
+              </div>
+            </div>
+            <div class="card-body" id="regionList"></div>
+          </article>
+        </div>
+
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Branch performance ranking</h2>
+              <div class="card-sub" id="branchSubBranches">All branches in scope · sorted by booked value</div>
+            </div>
+            <span class="chip" id="branchChipBranches"></span>
+          </div>
+          <div class="table-wrap" id="branchTableBranches"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Manager actions</h2>
+              <div class="card-sub">Regional coverage and branch-level decisions</div>
+            </div>
+          </div>
+          <div class="insight-grid" id="actionsBranches"></div>
+        </section>
+      </section>
+
+      <!-- My results -->
+      <section class="view" data-view="results" id="view-results" hidden>
+        <div class="subbar">
+          <label for="advisorSelect">Advisor
+            <select id="advisorSelect">
+              <option value="barry">Ciara Barry — Investment Advisor</option>
+              <option value="doyle">Saoirse Doyle — Mortgage Advisor</option>
+              <option value="kelly">Niamh Kelly — Personal Banker</option>
+            </select>
+          </label>
+          <span class="subbar-note" id="resultScopeNote"></span>
+        </div>
+
+        <section class="kpi-grid kpi-grid-4" id="resultKpis" aria-label="Advisor key results"></section>
+
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <h2>Cumulative sales within the month</h2>
+              <div class="card-sub" id="resultChartSub">Actual vs plan vs previous month · as of day 12 of 31</div>
+            </div>
+          </div>
+          <div class="card-body chart-body">
+            <div class="chart-host" id="resultChart"></div>
+            <div class="chart-legend" aria-hidden="true">
+              <span><i class="dot dot-teal"></i>Actual</span>
+              <span><i class="dot dot-plan"></i>Plan</span>
+              <span><i class="dot dot-prev"></i>Previous month</span>
+            </div>
+          </div>
+        </article>
+
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Advisor scorecard</h2>
+              <div class="card-sub">Illustrative personal performance view · select an advisor to focus the report</div>
+            </div>
+          </div>
+          <div class="table-wrap" id="advisorTable"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h2>Manager actions</h2>
+              <div class="card-sub">Personal performance signals for the selected advisor</div>
+            </div>
+          </div>
+          <div class="insight-grid" id="actionsResults"></div>
+        </section>
+      </section>
+
+      <!-- Daily brief -->
+      <section class="view" data-view="brief" id="view-brief" hidden>
+        <div class="brief-toolbar">
+          <label for="briefAdvisor">Advisor
+            <select id="briefAdvisor">
+              <option value="barry">Ciara Barry — Investment Advisor</option>
+              <option value="doyle">Saoirse Doyle — Mortgage Advisor</option>
+              <option value="kelly">Niamh Kelly — Personal Banker</option>
+            </select>
+          </label>
+          <span class="brief-toolbar-note" id="briefToolbarNote"></span>
+          <button class="btn primary" id="briefPrint" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z"/></svg>
+            Print / PDF
+          </button>
+        </div>
+        <article class="brief" id="briefPaper" aria-label="Daily MIS brief"></article>
+      </section>
     </main>
-  </div><div class="toast hidden" id="toast"></div>
+  </div>
+
+  <dialog class="modal" id="aboutDialog" aria-labelledby="aboutTitle">
+    <div class="modal-head">
+      <div>
+        <div class="modal-eyebrow">Portfolio case study</div>
+        <h2 id="aboutTitle">Sales Network MIS — what this demonstrates</h2>
+      </div>
+      <button class="modal-close" type="button" data-close-dialog aria-label="Close dialog">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <p class="modal-intro">A standalone showcase of the design language and reporting flow from the FastAPI + Netezza MIS example (example 11). Every figure is illustrative and updates consistently from the selected period, region, channel and advisor.</p>
+      <div class="modal-grid">
+        <div class="modal-feature">
+          <div class="modal-feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10m5 10V4m5 16v-7m5 7V7"/></svg></div>
+          <div><strong>Executive reporting</strong><span>KPI cards, plan attainment, trend and product mix computed consistently from the selected scope.</span></div>
+        </div>
+        <div class="modal-feature">
+          <div class="modal-feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8v5l-4 2v-7Z"/></svg></div>
+          <div><strong>Plan pacing &amp; pipeline</strong><span>Funnel conversion, run-rate control room and a manager watchlist for operational decisions.</span></div>
+        </div>
+        <div class="modal-feature">
+          <div class="modal-feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0M16 5.5a3 3 0 0 1 0 5M18 20a5 5 0 0 0-2-4"/></svg></div>
+          <div><strong>Scoped sales force views</strong><span>Advisor scorecard and a print-ready daily brief with personal cumulative results.</span></div>
+        </div>
+        <div class="modal-feature">
+          <div class="modal-feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-4-4 4 4 4-4M4 16v5h16v-5"/></svg></div>
+          <div><strong>Decision-ready output</strong><span>CSV export of the active view, print/PDF daily brief, responsive layout and light or dark presentation.</span></div>
+        </div>
+      </div>
+      <div class="modal-note">Standalone static showcase mirroring <code>examples/11_mis_dashboard</code>. No backend, network calls or real customer data are used; all figures are fictional.</div>
+    </div>
+    <div class="modal-foot">
+      <a class="btn" href="https://github.com/justybase/nzpy_extended/tree/main/examples/11_mis_dashboard" target="_blank" rel="noreferrer">
+        Source &amp; architecture
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
+      </a>
+      <button class="btn primary" type="button" data-close-dialog>Close</button>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
   <script>
-    "use strict";
-    const data=[{name:"Downtown Central",region:"North",value:24.8,target:112.4,clients:418,status:"good"},{name:"Financial District",region:"North",value:21.7,target:108.7,clients:372,status:"good"},{name:"Westside Business",region:"West",value:18.9,target:103.2,clients:315,status:"good"},{name:"North Park",region:"North",value:15.8,target:98.6,clients:289,status:"watch"},{name:"Riverside",region:"South",value:14.2,target:96.1,clients:244,status:"watch"},{name:"Harbour Point",region:"West",value:13.6,target:102.4,clients:226,status:"good"},{name:"Midtown",region:"South",value:12.5,target:99.2,clients:214,status:"watch"},{name:"Eastgate",region:"South",value:11.8,target:97.5,clients:198,status:"watch"}];
-    const state={page:"overview",period:"aug",region:"all",channel:"all"};const factor={aug:1,jul:.94,jun:.89};const $=id=>document.getElementById(id);const money=n=>`EUR ${n.toFixed(1)}M`;const scoped=()=>data.filter(row=>state.region==="all"||row.region.toLowerCase()===state.region);const filtered=n=>n*factor[state.period]*(state.channel==="digital"?.64:state.channel==="branch"?.9:1);
-    function renderKpis(){const list=scoped(),sales=list.reduce((s,r)=>s+r.value,0)*factor[state.period]*(state.channel==="digital"?.64:state.channel==="branch"?.9:1),plan=sales/1.044;const items=[["Booked sales value",money(sales),"+6.4%"],["Plan attainment",`${(sales/plan*100).toFixed(1)}%`,"+3.1 pp"],["New clients",Math.round(list.reduce((s,r)=>s+r.clients,0)*factor[state.period]).toLocaleString(),"+8.7%"],["Active pipeline",money(filtered(412.8)),"+12.4%"],["Month-end forecast",money(filtered(189.7)),"+7.5%"]];$("kpis").innerHTML=items.map((x,i)=>`<article class="kpi"><div class="kpi-label">${x[0]}</div><div class="kpi-value">${x[1]}</div><div class="kpi-delta ${i===1&&sales<plan?'warn':''}">${x[2]} vs previous period</div></article>`).join("");$("mixTotal").textContent=money(sales)}
-    function renderChart(){const actual=[118,126,123,138,145,151,158,184.2].map(n=>n*factor[state.period]);const plan=[112,119,127,132,137,145,153,176.4].map(n=>n*factor[state.period]);const max=210*factor[state.period],x=i=>48+i*74,y=v=>195-v/max*155;let svg='<svg viewBox="0 0 640 225" role="img" aria-label="Actual sales and plan trend">';for(let i=0;i<5;i++){const yy=38+i*39;svg+=`<line x1="45" x2="625" y1="${yy}" y2="${yy}" stroke="#e5ebf2"/><text x="35" y="${yy+4}" text-anchor="end" fill="#8493a7" font-size="10">${Math.round(max*(1-i/4))}</text>`}svg+=`<polyline points="${plan.map((v,i)=>`${x(i)},${y(v)}`).join(" ")}" fill="none" stroke="#42a66f" stroke-width="2" stroke-dasharray="6 5"/><polyline points="${actual.map((v,i)=>`${x(i)},${y(v)}`).join(" ")}" fill="none" stroke="#2d62aa" stroke-width="3"/>`;actual.forEach((v,i)=>{svg+=`<circle cx="${x(i)}" cy="${y(v)}" r="4" fill="#fff" stroke="#2d62aa" stroke-width="2"/><text x="${x(i)}" y="216" text-anchor="middle" fill="#8493a7" font-size="10">${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug"][i]}</text>`});$("trend").innerHTML=svg+'</svg>'}
-    function renderTable(){const head=$("rows").closest("table").querySelector("thead");if(state.page==="pipeline"){head.innerHTML="<tr><th>Signal</th><th>Owner</th><th>Impact</th><th>Next action</th><th>Priority</th></tr>";$("rows").innerHTML=[["Risk approval conversion","Credit operations","- EUR 18.4M","Review mortgage queue","High"],["Eastgate target gap","South region","- EUR 0.3M","Assign interim advisor","High"],["Digital referral capacity","Network distribution","+ EUR 6.2M","Extend partner campaign","Medium"]].map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td><span class="status ${r[4]==="High"?'watch':''}">${r[4]}</span></td></tr>`).join("");return}if(state.page==="results"){head.innerHTML="<tr><th>Advisor</th><th>Month to date</th><th>Plan</th><th>Attainment</th><th>Status</th></tr>";const advisors=[["Ciara Barry",1.31,1.19,110.2],["Saoirse Doyle",1.08,1.22,88.5],["Niamh Kelly",.96,1.04,92.3]];$("rows").innerHTML=advisors.map(r=>`<tr><td><span class="rank">${r[0].slice(0,2).toUpperCase()}</span>${r[0]}</td><td>${money(r[1])}</td><td>${money(r[2])}</td><td>${r[3].toFixed(1)}%</td><td><span class="status ${r[3]<100?'watch':''}">${r[3]<100?'Review':'On track'}</span></td></tr>`).join("");return}head.innerHTML="<tr><th>Branch</th><th>Region</th><th>Booked value</th><th>Target attainment</th><th>New clients</th><th>Status</th></tr>";const list=scoped().sort((a,b)=>b.value-a.value);$("rows").innerHTML=list.map((r,i)=>`<tr><td><span class="rank">${String(i+1).padStart(2,"0")}</span>${r.name}</td><td>${r.region}</td><td>${money(filtered(r.value))}</td><td>${r.target.toFixed(1)}%</td><td>${Math.round(r.clients*factor[state.period]).toLocaleString()}</td><td><span class="status ${r.status==='watch'?'watch':''}">${r.status==='watch'?'Watch':'On track'}</span></td></tr>`).join("")}
-    function renderActions(){const list=scoped();const below=list.filter(r=>r.target<100).length;$("actions").innerHTML=`<article class="action good"><strong>Network is ahead of plan</strong><span>Current sales are tracking above the month-end target in the selected scope.</span></article><article class="action"><strong>North region is leading</strong><span>High-value lending contributes the largest share of booked sales.</span></article><article class="action ${below?'warn':''}"><strong>${below||2} branches need attention</strong><span>Review pacing, advisor capacity and local campaign response.</span></article>`}
-    function renderPortfolioPanel(){const panel=$("portfolioPanel");const content={pipeline:["Pipeline control room","A manager-facing view of conversion velocity, bottlenecks and the actions behind the forecast.",`<div class="funnel"><div class="funnel-row"><div class="funnel-label"><span>Inbound enquiries</span><b>14,280 cases · EUR 412.0M</b></div><div class="funnel-track"><i style="width:100%"></i></div></div><div class="funnel-row"><div class="funnel-label"><span>Risk approved</span><b>5,450 cases · EUR 224.0M</b></div><div class="funnel-track"><i style="width:54%"></i></div></div><div class="funnel-row"><div class="funnel-label"><span>Booked and disbursed</span><b>3,840 cases · EUR 155.4M</b></div><div class="funnel-track"><i style="width:37%"></i></div></div></div>`],results:["Personal performance view","Cumulative results connect individual accountability with plan pacing and the previous month.",`<div class="portfolio-grid"><div class="portfolio-tile"><strong>Month to date</strong><span>EUR 1.31M · 100.4% of plan</span></div><div class="portfolio-tile"><strong>Daily average</strong><span>EUR 42.1K across 31 calendar days</span></div><div class="portfolio-tile"><strong>Management use</strong><span>Advisor-level review with scoped access</span></div></div>`],brief:["Daily MIS brief","A print-ready one-page summary designed for the daily branch or network huddle.",`<div class="portfolio-grid"><div class="portfolio-tile"><strong>Network KPIs</strong><span>Sales, lending, client acquisition and campaign ROI</span></div><div class="portfolio-tile"><strong>Decision cadence</strong><span>Daily review, monthly plan and previous-period context</span></div><div class="portfolio-tile"><strong>Delivery format</strong><span>Screen-first dashboard with PDF-ready briefing flow</span></div></div>`]}[state.page];if(!content){panel.classList.add("hidden");panel.innerHTML="";return}panel.classList.remove("hidden");panel.innerHTML=`<div class="head"><div><h2>${content[0]}</h2><p>${content[1]}</p></div></div><div class="portfolio-copy">${content[2]}</div>`}
-    function render(){const labels={overview:["Network overview","Executive view of retail sales performance, plan delivery and distribution capacity."],pipeline:["Pipeline & pacing","Manage conversion velocity, business-day pacing and the actions behind the forecast."],branches:["Branch network","Compare branch productivity, regional coverage and target attainment."],results:["My results","Cumulative advisor sales within the month versus plan and previous month."],brief:["Daily brief","One-page operational brief with the top network KPIs, ready to print."]};const l=labels[state.page];$("title").textContent=l[0];$("subtitle").textContent=l[1];$("overview").classList.toggle("hidden",state.page==="brief"||state.page==="results"||state.page==="pipeline");$("tableTitle").textContent=state.page==="pipeline"?"Pipeline watchlist":state.page==="branches"?"Branch performance ranking":state.page==="results"?"Advisor scorecard":"Branch performance";$("tableSubtitle").textContent=state.page==="results"?"Illustrative personal performance view · scoped to the signed-in advisor":"Leading branches by booked value and plan attainment";renderKpis();renderChart();renderTable();renderActions();renderPortfolioPanel();document.querySelectorAll("[data-page]").forEach(b=>b.classList.toggle("active",b.dataset.page===state.page))}
-    document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>{state.page=b.dataset.page;render();showToast(`${b.textContent} view selected`)}));["period","region","channel"].forEach(id=>$(id).addEventListener("change",e=>{state[id]=e.target.value;render()}));$("about").addEventListener("click",()=>showToast("MIS design: governed reporting, plan pacing, scoped access and decision-ready outputs"));$("export").addEventListener("click",()=>{const csv=[["Branch","Region","Booked value","Target attainment","New clients"],...scoped().map(r=>[r.name,r.region,filtered(r.value).toFixed(1),r.target,Math.round(r.clients*factor[state.period])])].map(row=>row.join(",")).join("\n");const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download=`mis-${state.page}-${state.period}.csv`;a.click();showToast("Current view exported as CSV")});function showToast(text){const t=$("toast");t.textContent=text;t.classList.remove("hidden");clearTimeout(showToast.timer);showToast.timer=setTimeout(()=>t.classList.add("hidden"),2200)}render();
+    (function () {
+      "use strict";
+
+      /* ------------------------------------------------------------------ data */
+      const BRANCHES = [
+        { name: "Downtown Central", area: "Dublin City Centre", region: "North", value: 24.8, target: 112.4, clients: 418, mix: { loans: 12.1, deposits: 6.4, investments: 4.5, insurance: 1.8 } },
+        { name: "Financial District", area: "Dublin Docklands", region: "North", value: 21.7, target: 108.7, clients: 372, mix: { loans: 10.4, deposits: 5.6, investments: 4.0, insurance: 1.7 } },
+        { name: "Westside Business", area: "Galway City", region: "West", value: 18.9, target: 103.2, clients: 315, mix: { loans: 8.4, deposits: 5.1, investments: 3.6, insurance: 1.8 } },
+        { name: "North Park", area: "Swords", region: "North", value: 15.8, target: 98.6, clients: 289, mix: { loans: 7.0, deposits: 4.3, investments: 3.0, insurance: 1.5 } },
+        { name: "Riverside", area: "Cork City", region: "South", value: 14.2, target: 96.1, clients: 244, mix: { loans: 6.0, deposits: 4.0, investments: 2.8, insurance: 1.4 } },
+        { name: "Harbour Point", area: "Limerick", region: "West", value: 13.6, target: 102.4, clients: 226, mix: { loans: 5.7, deposits: 3.8, investments: 2.7, insurance: 1.4 } },
+        { name: "Midtown", area: "Waterford", region: "South", value: 12.5, target: 99.2, clients: 214, mix: { loans: 5.4, deposits: 3.4, investments: 2.4, insurance: 1.3 } },
+        { name: "Eastgate", area: "Dublin South", region: "South", value: 11.8, target: 97.5, clients: 198, mix: { loans: 5.2, deposits: 3.1, investments: 2.3, insurance: 1.2 } }
+      ];
+      const PRODUCTS = [
+        { key: "loans", name: "Loans", color: "#1b8a9a" },
+        { key: "deposits", name: "Term deposits", color: "#6f76d8" },
+        { key: "investments", name: "Investments", color: "#e0a13a" },
+        { key: "insurance", name: "Insurance", color: "#c85a64" }
+      ];
+      const ADVISORS = [
+        { id: "barry", name: "Ciara Barry", role: "Investment Advisor", branch: "Branch Athlone Town Centre", mtd: 1.31, plan: 1.19, prev: 1.21 },
+        { id: "doyle", name: "Saoirse Doyle", role: "Mortgage Advisor", branch: "Branch Dublin City Centre", mtd: 1.08, plan: 1.22, prev: 1.14 },
+        { id: "kelly", name: "Niamh Kelly", role: "Personal Banker", branch: "Branch Galway City", mtd: 0.96, plan: 1.04, prev: 0.99 }
+      ];
+      const WATCHLIST = [
+        { signal: "Risk approval conversion", detail: "Mortgage queue · Credit operations", owner: "Credit operations", impact: -18.4, action: "Review mortgage queue", priority: "High", region: "all" },
+        { signal: "Eastgate target gap", detail: "South region · Branch network", owner: "South region", impact: -0.3, action: "Assign interim advisor", priority: "High", region: "south" },
+        { signal: "Digital referral capacity", detail: "Network distribution · Digital", owner: "Network distribution", impact: 6.2, action: "Extend partner campaign", priority: "Medium", region: "all" },
+        { signal: "North Park pipeline slippage", detail: "North region · Branch network", owner: "North region", impact: -1.1, action: "Coach advisory team", priority: "Medium", region: "north" },
+        { signal: "Westside campaign ROI", detail: "West region · Marketing", owner: "West region", impact: 1.8, action: "Scale local campaign", priority: "Medium", region: "west" }
+      ];
+      const VIEW_META = {
+        overview: { title: "Network overview", subtitle: "Executive view of retail sales performance, plan delivery and distribution capacity." },
+        pipeline: { title: "Pipeline & pacing", subtitle: "Manage conversion velocity, business-day pacing and the actions behind the forecast." },
+        branches: { title: "Branch network", subtitle: "Compare branch productivity, regional coverage and target attainment." },
+        results: { title: "My results", subtitle: "Cumulative advisor sales within the month versus plan and previous month." },
+        brief: { title: "Daily brief", subtitle: "One-page operational brief with the top network KPIs, ready to print." }
+      };
+      const PERIOD = {
+        aug: { factor: 1, label: "August 2026", month: "Aug", mm: "08", days: 31 },
+        jul: { factor: .94, label: "July 2026", month: "Jul", mm: "07", days: 31 },
+        jun: { factor: .89, label: "June 2026", month: "Jun", mm: "06", days: 30 }
+      };
+      const CHANNEL = {
+        all: { factor: 1, label: "All channels" },
+        branch: { factor: .9, label: "Branch network" },
+        digital: { factor: .64, label: "Digital referrals" }
+      };
+      const REGION_LABEL = { all: "All regions", north: "North region", south: "South region", west: "West region" };
+      const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug"];
+      const PERIOD_MONTH_COUNT = { aug: 8, jul: 7, jun: 6 };
+      const TREND_ACTUAL = [118, 126, 123, 138, 145, 151, 158, 184.2];
+      const TREND_PLAN = [112, 119, 127, 132, 137, 145, 153, 176.4];
+      const DAYS_ELAPSED = 12;
+      const ADVISOR_WEIGHTS = {
+        actual: [0.038, 0.051, 0.062, 0.058, 0.076, 0.082, 0.091, 0.096, 0.079, 0.118, 0.094, 0.155],
+        plan:   [0.066, 0.073, 0.078, 0.082, 0.084, 0.085, 0.086, 0.087, 0.088, 0.089, 0.089, 0.093],
+        prev:   [0.045, 0.055, 0.060, 0.064, 0.072, 0.080, 0.086, 0.094, 0.084, 0.108, 0.098, 0.154]
+      };
+
+      const state = { view: "overview", period: "aug", region: "all", channel: "all", advisor: "barry", sortKey: "value", sortDir: "desc" };
+
+      /* --------------------------------------------------------------- helpers */
+      const $ = (sel, root) => (root || document).querySelector(sel);
+      const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+      const esc = value => String(value).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+      const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+      const fmtInt = n => Math.round(n).toLocaleString("en-US");
+      const fmtPct = (n, digits) => `${n.toFixed(digits === undefined ? 1 : digits)}%`;
+      const fmtSignedPct = (n, digits) => `${n >= 0 ? "+" : "-"}${Math.abs(n).toFixed(digits === undefined ? 1 : digits)}%`;
+      const fmtMoney = (m, digits) => `${m < 0 ? "-" : ""}EUR ${Math.abs(m).toFixed(digits === undefined ? 1 : digits)}M`;
+      const fmtMoneyPrecise = m => `${m < 0 ? "-" : ""}EUR ${Math.abs(m).toFixed(2)}M`;
+      const fmtMoneySigned = (m, digits) => `${m >= 0 ? "+" : "-"}EUR ${Math.abs(m).toFixed(digits === undefined ? 1 : digits)}M`;
+      const fmtCompact = m => {
+        const abs = Math.abs(m), sign = m < 0 ? "-" : "";
+        if (abs >= 1) return `${sign}EUR ${abs.toFixed(2)}M`;
+        const k = abs * 1000;
+        return `${sign}EUR ${k.toFixed(k < 100 ? 1 : 0)}K`;
+      };
+      const fmtTickM = v => {
+        if (Math.abs(v) < 1e-9) return "0";
+        if (v < 1) return `${Math.round(v * 1000)}K`;
+        return `${Math.abs(v - Math.round(v)) < 1e-9 ? v.toFixed(0) : v.toFixed(1)}M`;
+      };
+      const niceStep = raw => {
+        if (raw <= 0) return 1;
+        const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+        const norm = raw / mag;
+        const steps = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
+        const step = steps.find(s => s >= norm - 1e-9) || 10;
+        return step * mag;
+      };
+
+      /* -------------------------------------------------------------- derivations */
+      const TOTAL_RAW = BRANCHES.reduce((s, b) => s + b.value, 0);
+
+      function scopedBranches() {
+        return BRANCHES.filter(b => state.region === "all" || b.region.toLowerCase() === state.region);
+      }
+
+      function networkTotals() {
+        const pf = PERIOD[state.period].factor;
+        const cf = CHANNEL[state.channel].factor;
+        const scope = scopedBranches();
+        const raw = scope.reduce((s, b) => s + b.value, 0);
+        const ratio = TOTAL_RAW ? raw / TOTAL_RAW : 0;
+        const planBase = scope.reduce((s, b) => s + b.value / (b.target / 100), 0);
+        const sales = raw * pf * cf;
+        const plan = planBase * pf * cf;
+        const attainment = plan > 0 ? (sales / plan) * 100 : 0;
+        const clients = Math.round(scope.reduce((s, b) => s + b.clients, 0) * pf);
+        const pipeline = 412.8 * ratio * pf * cf;
+        const forecast = 189.7 * ratio * pf * cf;
+        const mix = { loans: 0, deposits: 0, investments: 0, insurance: 0 };
+        scope.forEach(b => PRODUCTS.forEach(p => { mix[p.key] += b.mix[p.key]; }));
+        const mixAmount = { loans: 0, deposits: 0, investments: 0, insurance: 0 };
+        PRODUCTS.forEach(p => { mixAmount[p.key] = mix[p.key] * pf * cf; });
+        return {
+          pf, cf, scope, raw, ratio, sales, plan, attainment, clients, pipeline, forecast,
+          mix, mixAmount, below: scope.filter(b => b.target < 100)
+        };
+      }
+
+      function regionStats() {
+        const pf = PERIOD[state.period].factor;
+        const cf = CHANNEL[state.channel].factor;
+        return ["north", "south", "west"].map(key => {
+          const list = BRANCHES.filter(b => b.region.toLowerCase() === key);
+          const raw = list.reduce((s, b) => s + b.value, 0);
+          const sales = raw * pf * cf;
+          const plan = list.reduce((s, b) => s + b.value / (b.target / 100), 0) * pf * cf;
+          return {
+            key,
+            label: key.charAt(0).toUpperCase() + key.slice(1),
+            branches: list.length,
+            raw, sales, plan,
+            attainment: plan > 0 ? (sales / plan) * 100 : 0,
+            clients: Math.round(list.reduce((s, b) => s + b.clients, 0) * pf),
+            share: TOTAL_RAW ? (raw / TOTAL_RAW) * 100 : 0
+          };
+        });
+      }
+
+      function advisorById(id) {
+        return ADVISORS.find(a => a.id === id) || ADVISORS[0];
+      }
+
+      function advisorStats(advisor) {
+        const p = PERIOD[state.period];
+        const pf = p.factor;
+        const mtd = advisor.mtd * pf;
+        const plan = advisor.plan * pf;
+        const prev = advisor.prev * pf;
+        const attainment = plan > 0 ? (mtd / plan) * 100 : 0;
+        const delta = prev > 0 ? ((mtd - prev) / prev) * 100 : 0;
+        const daily = mtd / DAYS_ELAPSED;
+        const planDaily = plan / p.days;
+        return { mtd, plan, prev, attainment, delta, daily, planDaily, pf };
+      }
+
+      function cumulativeSeries(advisor) {
+        const stats = advisorStats(advisor);
+        const build = (weights, total) => {
+          let sum = 0;
+          return weights.map(w => (sum += w * total));
+        };
+        return {
+          actual: build(ADVISOR_WEIGHTS.actual, stats.mtd),
+          plan: build(ADVISOR_WEIGHTS.plan, stats.plan),
+          prev: build(ADVISOR_WEIGHTS.prev, stats.prev),
+          stats
+        };
+      }
+
+      function trendData(t) {
+        const count = PERIOD_MONTH_COUNT[state.period];
+        const actualShape = TREND_ACTUAL.slice(0, count);
+        const planShape = TREND_PLAN.slice(0, count);
+        const actual = actualShape.map(v => v * t.sales / actualShape[count - 1]);
+        const plan = planShape.map(v => v * t.plan / planShape[count - 1]);
+        return { months: MONTHS.slice(0, count), actual, plan };
+      }
+
+      function attainmentStatus(att) {
+        if (att >= 100) return { cls: "good", label: "On track" };
+        if (att >= 90) return { cls: "warn", label: "Watch" };
+        return { cls: "bad", label: "Review" };
+      }
+
+      function sortLabel(key) {
+        return { name: "branch", region: "region", value: "booked value", target: "attainment", clients: "new clients" }[key] || key;
+      }
+
+      function sortedScopedBranches() {
+        const dir = state.sortDir === "asc" ? 1 : -1;
+        const getVal = b => {
+          if (state.sortKey === "name") return b.name.toLowerCase();
+          if (state.sortKey === "region") return b.region.toLowerCase();
+          if (state.sortKey === "target") return b.target;
+          if (state.sortKey === "clients") return b.clients;
+          return b.value;
+        };
+        return [...scopedBranches()].sort((a, b) => {
+          const va = getVal(a), vb = getVal(b);
+          if (va < vb) return -1 * dir;
+          if (va > vb) return 1 * dir;
+          return b.value - a.value;
+        });
+      }
+
+      /* ------------------------------------------------------------ svg helpers */
+      function smoothLine(pts) {
+        if (!pts.length) return "";
+        let d = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const p = pts[i], q = pts[i + 1], cx = (p.x + q.x) / 2;
+          d += ` C${cx.toFixed(1)},${p.y.toFixed(1)} ${cx.toFixed(1)},${q.y.toFixed(1)} ${q.x.toFixed(1)},${q.y.toFixed(1)}`;
+        }
+        return d;
+      }
+
+      function areaPath(pts, baseY) {
+        if (!pts.length) return "";
+        let d = `M${pts[0].x.toFixed(1)},${baseY.toFixed(1)} L${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const p = pts[i], q = pts[i + 1], cx = (p.x + q.x) / 2;
+          d += ` C${cx.toFixed(1)},${p.y.toFixed(1)} ${cx.toFixed(1)},${q.y.toFixed(1)} ${q.x.toFixed(1)},${q.y.toFixed(1)}`;
+        }
+        d += ` L${pts[pts.length - 1].x.toFixed(1)},${baseY.toFixed(1)} Z`;
+        return d;
+      }
+
+      function drawTrend(t) {
+        const host = $("#trendChart");
+        if (!host) return;
+        const w = Math.max(300, host.clientWidth || 620);
+        const h = w < 540 ? 228 : 286;
+        const d = trendData(t);
+        const pad = { l: w < 420 ? 40 : 48, r: 16, t: 26, b: 32 };
+        const plotW = w - pad.l - pad.r;
+        const plotH = h - pad.t - pad.b;
+        const maxRaw = Math.max(...d.actual, ...d.plan);
+        const step = niceStep(maxRaw / 4);
+        const yMax = step * 4;
+        const n = d.months.length;
+        const x = i => pad.l + (n > 1 ? i / (n - 1) : .5) * plotW;
+        const y = v => pad.t + plotH - (v / yMax) * plotH;
+        const pts = d.actual.map((v, i) => ({ x: x(i), y: y(v), v }));
+        const planPts = d.plan.map((v, i) => ({ x: x(i), y: y(v), v }));
+        const baseY = pad.t + plotH;
+
+        let svg = `<svg class="chart-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Sales value and plan delivery: actual ${fmtMoney(t.sales)} versus plan ${fmtMoney(t.plan)}">`;
+        svg += `<defs><linearGradient id="trendFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="grad-accent-top"/><stop offset="1" class="grad-accent-bottom"/></linearGradient></defs>`;
+        for (let i = 0; i <= 4; i++) {
+          const val = step * i;
+          const yy = y(val);
+          svg += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" class="${i === 0 ? "c-base" : "c-grid"}"/>`;
+          svg += `<text x="${pad.l - 8}" y="${(yy + 3.5).toFixed(1)}" text-anchor="end" class="c-tick">${fmtTickM(val)}</text>`;
+        }
+        svg += `<path d="${smoothLine(planPts)}" class="c-line-plan"/>`;
+        svg += `<path d="${areaPath(pts, baseY)}" fill="url(#trendFill)" class="c-area"/>`;
+        svg += `<path d="${smoothLine(pts)}" class="c-line-actual"/>`;
+        pts.forEach((p, i) => {
+          svg += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${i === n - 1 ? 4.6 : 3.4}" class="c-point"><title>${d.months[i]} 2026: actual ${fmtMoney(p.v)} · plan ${fmtMoney(planPts[i].v)}</title></circle>`;
+        });
+        d.months.forEach((m, i) => {
+          svg += `<text x="${x(i).toFixed(1)}" y="${h - 9}" text-anchor="middle" class="c-tick">${m}</text>`;
+        });
+        const last = pts[pts.length - 1];
+        const label = fmtMoney(t.sales);
+        const tagW = Math.max(66, label.length * 6.5 + 16);
+        const tagH = 22;
+        const tagX = clamp(last.x - tagW / 2, pad.l, w - pad.r - tagW);
+        let tagY = last.y - tagH - 12;
+        if (tagY < 2) tagY = last.y + 12;
+        svg += `<g class="c-tag"><rect x="${tagX.toFixed(1)}" y="${tagY.toFixed(1)}" width="${tagW.toFixed(1)}" height="${tagH}" rx="6"/><text x="${(tagX + tagW / 2).toFixed(1)}" y="${(tagY + 15).toFixed(1)}" text-anchor="middle">${label}</text></g>`;
+        svg += "</svg>";
+        host.innerHTML = svg;
+      }
+
+      function drawCumulative(host, advisor, hDesktop, hMobile) {
+        if (!host) return;
+        const w = Math.max(280, host.clientWidth || 560);
+        const h = w < 520 ? hMobile : hDesktop;
+        const series = cumulativeSeries(advisor);
+        const days = series.actual.length;
+        const pad = { l: w < 420 ? 40 : 46, r: 16, t: 22, b: 32 };
+        const plotW = w - pad.l - pad.r;
+        const plotH = h - pad.t - pad.b;
+        const maxRaw = Math.max(...series.actual, ...series.plan, ...series.prev);
+        const step = niceStep(maxRaw / 4);
+        const yMax = step * 4;
+        const x = i => pad.l + (days > 1 ? i / (days - 1) : .5) * plotW;
+        const y = v => pad.t + plotH - (v / yMax) * plotH;
+        const toPts = arr => arr.map((v, i) => ({ x: x(i), y: y(v), v }));
+        const aPts = toPts(series.actual), pPts = toPts(series.plan), qPts = toPts(series.prev);
+        const baseY = pad.t + plotH;
+        const gid = `cumFill-${host.id}`;
+        const p = PERIOD[state.period];
+
+        let svg = `<svg class="chart-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Cumulative sales for ${esc(advisor.name)}: actual ${fmtCompact(series.stats.mtd)} versus plan ${fmtCompact(series.stats.plan)} and previous month ${fmtCompact(series.stats.prev)}">`;
+        svg += `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="grad-accent-top"/><stop offset="1" class="grad-accent-bottom"/></linearGradient></defs>`;
+        for (let i = 0; i <= 4; i++) {
+          const val = step * i;
+          const yy = y(val);
+          svg += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" class="${i === 0 ? "c-base" : "c-grid"}"/>`;
+          svg += `<text x="${pad.l - 8}" y="${(yy + 3.5).toFixed(1)}" text-anchor="end" class="c-tick">${fmtTickM(val)}</text>`;
+        }
+        svg += `<path d="${areaPath(aPts, baseY)}" fill="url(#${gid})" class="c-area"/>`;
+        svg += `<path d="${smoothLine(qPts)}" class="c-line-prev"/>`;
+        svg += `<path d="${smoothLine(pPts)}" class="c-line-plan"/>`;
+        svg += `<path d="${smoothLine(aPts)}" class="c-line-actual"/>`;
+        const labelEvery = plotW < 330 ? 2 : 1;
+        const lastX = x(days - 1);
+        const minLastGap = Math.max(34, plotW / days * 1.6);
+        for (let i = 0; i < days; i++) {
+          const isLast = i === days - 1;
+          if (isLast || (i % labelEvery === 0 && x(i) < lastX - minLastGap)) {
+            svg += `<text x="${x(i).toFixed(1)}" y="${h - 9}" text-anchor="middle" class="c-tick">${String(i + 1).padStart(2, "0")} ${p.month}</text>`;
+          }
+        }
+        const aLast = aPts[days - 1], pLast = pPts[days - 1], qLast = qPts[days - 1];
+        svg += `<circle cx="${qLast.x.toFixed(1)}" cy="${qLast.y.toFixed(1)}" r="3.4" class="c-point-prev"><title>Previous month cumulative: ${fmtCompact(series.stats.prev)}</title></circle>`;
+        svg += `<circle cx="${pLast.x.toFixed(1)}" cy="${pLast.y.toFixed(1)}" r="3.4" class="c-point-plan"><title>Plan cumulative: ${fmtCompact(series.stats.plan)}</title></circle>`;
+        svg += `<circle cx="${aLast.x.toFixed(1)}" cy="${aLast.y.toFixed(1)}" r="4.4" class="c-point"><title>Actual cumulative: ${fmtCompact(series.stats.mtd)}</title></circle>`;
+        svg += "</svg>";
+        host.innerHTML = svg;
+      }
+
+      function drawResultChart(advisor) {
+        const host = $("#resultChart");
+        if (!host) return;
+        const p = PERIOD[state.period];
+        const sub = $("#resultChartSub");
+        if (sub) sub.textContent = `Actual vs plan vs previous month · ${p.label} · as of day ${DAYS_ELAPSED} of ${p.days}`;
+        drawCumulative(host, advisor, 286, 224);
+      }
+
+      function drawBriefChart(advisor) {
+        const host = $("#briefChart");
+        if (!host) return;
+        drawCumulative(host, advisor, 244, 208);
+      }
+
+      function drawRegion() {
+        const host = $("#regionChart");
+        if (!host) return;
+        const w = Math.max(280, host.clientWidth || 480);
+        const h = w < 480 ? 216 : 238;
+        const stats = regionStats();
+        const pad = { l: w < 420 ? 38 : 44, r: 12, t: 30, b: 34 };
+        const plotW = w - pad.l - pad.r;
+        const plotH = h - pad.t - pad.b;
+        const maxRaw = Math.max(...stats.map(r => r.sales));
+        const step = niceStep(maxRaw / 4);
+        const yMax = step * 4;
+        const y = v => pad.t + plotH - (v / yMax) * plotH;
+        const baseY = pad.t + plotH;
+        let svg = `<svg class="chart-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Sales by region: ${stats.map(r => `${r.label} ${fmtMoney(r.sales)}`).join(", ")}">`;
+        for (let i = 0; i <= 4; i++) {
+          const val = step * i;
+          const yy = y(val);
+          svg += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" class="${i === 0 ? "c-base" : "c-grid"}"/>`;
+          svg += `<text x="${pad.l - 8}" y="${(yy + 3.5).toFixed(1)}" text-anchor="end" class="c-tick">${fmtTickM(val)}</text>`;
+        }
+        const band = plotW / stats.length;
+        const barW = clamp(band * .42, 34, 62);
+        stats.forEach((r, i) => {
+          const cx = pad.l + (i + .5) * band;
+          const bh = Math.max(2, (r.sales / yMax) * plotH);
+          const bx = cx - barW / 2;
+          const by = baseY - bh;
+          const rr = Math.min(7, barW / 2);
+          const dim = state.region !== "all" && r.key !== state.region;
+          const d = `M${bx.toFixed(1)},${baseY.toFixed(1)} L${bx.toFixed(1)},${(by + rr).toFixed(1)} Q${bx.toFixed(1)},${by.toFixed(1)} ${(bx + rr).toFixed(1)},${by.toFixed(1)} L${(bx + barW - rr).toFixed(1)},${by.toFixed(1)} Q${(bx + barW).toFixed(1)},${by.toFixed(1)} ${(bx + barW).toFixed(1)},${(by + rr).toFixed(1)} L${(bx + barW).toFixed(1)},${baseY.toFixed(1)} Z`;
+          svg += `<path d="${d}" class="c-bar${dim ? " is-dim" : ""}"><title>${r.label} region: ${fmtMoney(r.sales)} · ${fmtPct(r.attainment)} of plan</title></path>`;
+          svg += `<text x="${cx.toFixed(1)}" y="${(by - 9).toFixed(1)}" text-anchor="middle" class="c-bar-value${dim ? " is-dim" : ""}">${fmtMoney(r.sales)}</text>`;
+          svg += `<text x="${cx.toFixed(1)}" y="${h - 12}" text-anchor="middle" class="c-tick">${r.label}</text>`;
+        });
+        svg += "</svg>";
+        host.innerHTML = svg;
+      }
+
+      /* ------------------------------------------------------------- html builders */
+      function kpiHTML(c) {
+        const status = c.status || "good";
+        const showArrow = c.deltaClass === "good" || c.deltaClass === "bad";
+        const arrowUp = c.deltaClass === "good";
+        const arrow = showArrow
+          ? `<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${arrowUp ? "M2 8 8 2M3.5 2H8v4.5" : "M2 2 8 8M3.5 8H8V3.5"}"/></svg>`
+          : "";
+        return `<article class="kpi" data-status="${status}">
+          <div class="kpi-label">${esc(c.label)}</div>
+          <div class="kpi-value ${c.valueClass || ""}">${esc(c.value)}</div>
+          <div class="kpi-delta"><span class="delta ${c.deltaClass || "good"}">${arrow}${esc(c.delta)}</span><span class="delta-note">${esc(c.deltaNote)}</span></div>
+          <div class="kpi-foot">${esc(c.foot)}</div>
+        </article>`;
+      }
+
+      function renderNetworkKpis() {
+        const host = $("#kpis");
+        if (!host) return;
+        const t = networkTotals();
+        const st = attainmentStatus(t.attainment);
+        const attClass = st.cls === "good" ? "accent" : st.cls === "warn" ? "warn" : "bad";
+        const pp = t.attainment - 100;
+        const coverage = t.sales > 0 ? t.pipeline / t.sales : 0;
+        const cards = [
+          {
+            label: "Booked sales value", value: fmtMoney(t.sales),
+            delta: "+6.4%", deltaClass: "good", deltaNote: "vs previous period",
+            foot: `Plan ${fmtMoney(t.plan)}`, status: st.cls
+          },
+          {
+            label: "Plan attainment", value: fmtPct(t.attainment), valueClass: attClass,
+            delta: `${pp >= 0 ? "+" : ""}${pp.toFixed(1)} pp`, deltaClass: pp >= 0 ? "good" : "bad", deltaNote: "vs target",
+            foot: pp >= 0 ? `Ahead by ${fmtMoney(t.sales - t.plan)}` : `Short by ${fmtMoney(t.plan - t.sales)}`, status: st.cls
+          },
+          {
+            label: "New clients", value: fmtInt(t.clients),
+            delta: "+8.7%", deltaClass: "good", deltaNote: "vs previous period",
+            foot: "Branch network acquisition", status: "good"
+          },
+          {
+            label: "Active pipeline", value: fmtMoney(t.pipeline),
+            delta: "+12.4%", deltaClass: "good", deltaNote: "vs previous period",
+            foot: `${coverage.toFixed(1)}× booked sales coverage`, status: "info"
+          },
+          {
+            label: "Month-end forecast", value: fmtMoney(t.forecast),
+            delta: "+7.5%", deltaClass: "good", deltaNote: "vs previous period",
+            foot: `Plan ${fmtMoney(t.plan)}`, status: t.forecast >= t.plan ? "good" : "warn"
+          }
+        ];
+        host.innerHTML = cards.map(kpiHTML).join("");
+      }
+
+      function renderMix(t) {
+        const host = $("#mixBody");
+        if (!host) return;
+        const totalRaw = PRODUCTS.reduce((s, p) => s + t.mix[p.key], 0) || 1;
+        let start = 0;
+        const stops = PRODUCTS.map(p => {
+          const share = (t.mix[p.key] / totalRaw) * 100;
+          const from = start;
+          start += share;
+          return `${p.color} ${from.toFixed(2)}% ${start.toFixed(2)}%`;
+        }).join(", ");
+        const sub = $("#mixSub");
+        if (sub) sub.textContent = `Booked sales value by product group · ${PERIOD[state.period].label}`;
+        const items = PRODUCTS.map(p => {
+          const share = (t.mix[p.key] / totalRaw) * 100;
+          return `<div class="mix-item">
+            <i style="background:${p.color}"></i>
+            <span class="mix-name">${esc(p.name)}<small>${fmtMoney(t.mixAmount[p.key])}</small></span>
+            <b>${fmtPct(share)}</b>
+          </div>`;
+        }).join("");
+        host.innerHTML = `<div class="donut-wrap">
+            <div class="donut" style="background: conic-gradient(${stops})" role="img" aria-label="Product mix donut: ${PRODUCTS.map(p => `${p.name} ${fmtPct((t.mix[p.key] / totalRaw) * 100, 0)}`).join(", ")}">
+              <div class="donut-center"><strong>${fmtMoney(t.sales)}</strong><span>Booked sales</span></div>
+            </div>
+          </div>
+          <div class="mix-list">${items}</div>`;
+      }
+
+      function attCell(att, wide) {
+        const st = attainmentStatus(att);
+        const cls = st.cls === "good" ? "good" : st.cls === "warn" ? "warn" : "bad";
+        return `<div class="att-cell"><span class="mini-bar${wide ? " wide" : ""} ${cls}" aria-hidden="true"><i style="width:${clamp(att, 0, 100).toFixed(1)}%"></i></span><b>${fmtPct(att)}</b></div>`;
+      }
+
+      function sortTh(key, label, extraClass, sort) {
+        const active = sort.key === key;
+        const aria = active ? (sort.dir === "asc" ? "ascending" : "descending") : "none";
+        const arrow = active ? (sort.dir === "asc" ? "↑" : "↓") : "↕";
+        return `<th scope="col" class="${extraClass || ""}" aria-sort="${aria}"><button type="button" class="sort-btn${active ? " is-active" : ""}" data-sort="${key}">${label}<span class="sort-arrow" aria-hidden="true">${arrow}</span></button></th>`;
+      }
+
+      function branchTableHTML() {
+        const t = networkTotals();
+        const scope = sortedScopedBranches();
+        if (!scope.length) return `<div class="empty">No branches match the selected scope.</div>`;
+        const valueRank = new Map([...scopedBranches()].sort((a, b) => b.value - a.value).map((b, i) => [b.name, i + 1]));
+        const sort = { key: state.sortKey, dir: state.sortDir };
+        const head = [
+          sortTh("name", "Branch", "", sort),
+          sortTh("region", "Region", "", sort),
+          sortTh("value", "Booked value", "num", sort),
+          sortTh("target", "Target attainment", "num", sort),
+          sortTh("clients", "New clients", "num", sort),
+          `<th scope="col">Status</th>`
+        ].join("");
+        const rows = scope.map(b => {
+          const st = attainmentStatus(b.target);
+          const value = b.value * t.pf * t.cf;
+          const clients = Math.round(b.clients * t.pf);
+          return `<tr>
+            <td><div class="branch-cell"><span class="rank">${String(valueRank.get(b.name)).padStart(2, "0")}</span><div class="cell-main"><strong>${esc(b.name)}</strong><span class="cell-sub">${esc(b.area)}</span></div></div></td>
+            <td>${esc(b.region)}</td>
+            <td class="num"><b>${fmtMoney(value)}</b></td>
+            <td class="num">${attCell(b.target)}</td>
+            <td class="num">${fmtInt(clients)}</td>
+            <td><span class="pill ${st.cls}">${st.label}</span></td>
+          </tr>`;
+        }).join("");
+        const totalSt = attainmentStatus(t.attainment);
+        const total = `<tr>
+          <td>Total in scope<span class="cell-sub">${t.scope.length} branch${t.scope.length === 1 ? "" : "es"}</span></td>
+          <td>${esc(REGION_LABEL[state.region])}</td>
+          <td class="num">${fmtMoney(t.sales)}</td>
+          <td class="num">${attCell(t.attainment)}</td>
+          <td class="num">${fmtInt(t.clients)}</td>
+          <td><span class="pill ${totalSt.cls}">${totalSt.label}</span></td>
+        </tr>`;
+        return `<table class="data-table branch-table"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody><tfoot>${total}</tfoot></table>`;
+      }
+
+      function advisorTableHTML() {
+        const list = [...ADVISORS].sort((a, b) => b.mtd - a.mtd);
+        const rows = list.map((a, i) => {
+          const s = advisorStats(a);
+          const st = attainmentStatus(s.attainment);
+          const selected = a.id === state.advisor;
+          return `<tr class="${selected ? "is-selected" : ""}">
+            <td><div class="branch-cell"><span class="rank">${i + 1}</span><div class="cell-main"><button type="button" class="advisor-link" data-advisor="${a.id}" aria-pressed="${selected}">${esc(a.name)}</button><span class="cell-sub">${esc(a.role)} · ${esc(a.branch)}</span></div></div></td>
+            <td class="num"><b>${fmtMoneyPrecise(s.mtd)}</b></td>
+            <td class="num">${fmtMoneyPrecise(s.plan)}</td>
+            <td class="num">${attCell(s.attainment)}</td>
+            <td><span class="pill ${st.cls}">${st.label}</span></td>
+          </tr>`;
+        }).join("");
+        return `<table class="data-table advisor-table"><thead><tr><th scope="col">Advisor</th><th scope="col" class="num">Month to date</th><th scope="col" class="num">Plan</th><th scope="col" class="num">Attainment</th><th scope="col">Status</th></tr></thead><tbody>${rows}</tbody></table>`;
+      }
+
+      function watchTableHTML(rows) {
+        if (!rows.length) return `<div class="empty">No pipeline signals match the selected scope.</div>`;
+        const body = rows.map(r => {
+          const impactCls = r.impact >= 0 ? "good" : "bad";
+          const priorityCls = r.priority === "High" ? "bad" : "warn";
+          return `<tr>
+            <td><div class="cell-main"><strong>${esc(r.signal)}</strong><span class="cell-sub">${esc(r.detail)}</span></div></td>
+            <td>${esc(r.owner)}</td>
+            <td class="num impact ${impactCls}">${r.impact >= 0 ? "+" : "-"}${fmtMoney(Math.abs(r.impact))}</td>
+            <td>${esc(r.action)}</td>
+            <td><span class="pill ${priorityCls}">${esc(r.priority)}</span></td>
+          </tr>`;
+        }).join("");
+        return `<table class="data-table watch-table"><thead><tr><th scope="col">Signal</th><th scope="col">Owner</th><th scope="col" class="num">Impact</th><th scope="col">Next action</th><th scope="col">Priority</th></tr></thead><tbody>${body}</tbody></table>`;
+      }
+
+      function insightsHTML(items) {
+        return items.map(it => `<article class="insight ${it.tone || ""}">
+          <div class="insight-kicker">${esc(it.kicker)}</div>
+          <strong class="insight-title">${esc(it.title)}</strong>
+          <p>${esc(it.detail)}</p>
+          ${it.action ? `<div class="insight-action">${esc(it.action)}<span aria-hidden="true">→</span></div>` : ""}
+        </article>`).join("");
+      }
+
+      /* ------------------------------------------------------------- insights */
+      function networkInsights(t) {
+        const scopeName = state.region === "all" ? "Network" : `${REGION_LABEL[state.region].replace(" region", "")} region`;
+        const list = [];
+        if (t.attainment >= 100) {
+          list.push({
+            tone: "good", kicker: "Plan delivery", title: `${scopeName} is ahead of plan`,
+            detail: `Booked sales of ${fmtMoney(t.sales)} are tracking at ${fmtPct(t.attainment)} of plan in the selected scope.`,
+            action: "Protect momentum through the second half of the month."
+          });
+        } else {
+          list.push({
+            tone: t.attainment >= 90 ? "warn" : "bad", kicker: "Plan delivery", title: `${scopeName} is behind plan`,
+            detail: `Booked sales of ${fmtMoney(t.sales)} are at ${fmtPct(t.attainment)} of plan, ${fmtMoney(t.plan - t.sales)} short of target.`,
+            action: "Review pacing with regional managers this week."
+          });
+        }
+        if (state.region === "all") {
+          const regions = regionStats();
+          const top = [...regions].sort((a, b) => b.sales - a.sales)[0];
+          const low = [...regions].sort((a, b) => a.attainment - b.attainment)[0];
+          list.push({
+            tone: "info", kicker: "Regional performance", title: `${top.label} region leads the network`,
+            detail: `Delivered ${fmtMoney(top.sales)} (${fmtPct(top.share)} of network sales) at ${fmtPct(top.attainment)} of plan.`,
+            action: `Share best practice with the ${low.label} region team.`
+          });
+        } else {
+          const products = PRODUCTS.map(p => ({ ...p, raw: t.mix[p.key], amount: t.mixAmount[p.key] })).sort((a, b) => b.raw - a.raw);
+          const top = products[0];
+          const share = t.raw > 0 ? (top.raw / t.raw) * 100 : 0;
+          const plural = top.key !== "insurance";
+          list.push({
+            tone: "info", kicker: "Product mix", title: `${top.name} ${plural ? "anchor" : "anchors"} the product mix`,
+            detail: `${fmtPct(share)} of booked sales (${fmtMoney(top.amount)}) ${plural ? "come" : "comes"} from ${top.name.toLowerCase()}, keeping the mix concentrated.`,
+            action: "Grow investments and insurance share across the region."
+          });
+        }
+        if (t.below.length > 0) {
+          const names = t.below.map(b => b.name);
+          const shown = names.length <= 2 ? names.join(" and ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
+          list.push({
+            tone: "warn", kicker: "Branch risk", title: `${names.length} branch${names.length === 1 ? "" : "es"} need${names.length === 1 ? "s" : ""} attention`,
+            detail: `${shown} ${names.length === 1 ? "is" : "are"} below 100% of target in the selected scope.`,
+            action: "Review pacing, advisor capacity and local campaign response."
+          });
+        } else {
+          list.push({
+            tone: "good", kicker: "Branch risk", title: "Every branch is on track",
+            detail: `All ${t.scope.length} branches in scope are at or above their booked-value target.`,
+            action: "Recognise top performers and lock in the run-rate."
+          });
+        }
+        return list;
+      }
+
+      function pipelineInsights(t, rows) {
+        const list = [];
+        list.push({
+          tone: "info", kicker: "Conversion velocity", title: "Funnel conversion is healthy",
+          detail: "54% of inbound pipeline value passes risk approval and 37% converts to booked sales.",
+          action: `Clear the risk-approval queue to protect ${fmtMoney(t.pipeline * .543)} of approved capacity.`
+        });
+        const high = rows.filter(r => r.priority === "High");
+        if (high.length) {
+          list.push({
+            tone: "warn", kicker: "Priority signals", title: `${high.length} high-priority signal${high.length === 1 ? "" : "s"} need${high.length === 1 ? "s" : ""} a decision`,
+            detail: `${high.map(h => h.signal).join(" and ")} ${high.length === 1 ? "is" : "are"} on the watchlist for this scope.`,
+            action: "Assign owners and due dates in the pipeline huddle."
+          });
+        } else {
+          list.push({
+            tone: "good", kicker: "Priority signals", title: "No high-priority signals in scope",
+            detail: "The pipeline watchlist shows only medium-priority actions for the selected scope.",
+            action: "Keep monitoring conversion and referral capacity."
+          });
+        }
+        const covers = t.pipeline >= t.forecast;
+        list.push({
+          tone: covers ? "good" : "warn", kicker: "Forecast coverage",
+          title: covers ? "Pipeline covers the forecast" : "Pipeline coverage is tight",
+          detail: `${fmtMoney(t.pipeline)} of active pipeline supports a month-end forecast of ${fmtMoney(t.forecast)}.`,
+          action: covers ? "Convert risk-approved cases to booked sales." : "Accelerate digital referrals to close the coverage gap."
+        });
+        return list;
+      }
+
+      function personalInsights(advisor, s) {
+        const list = [];
+        if (s.attainment >= 100) {
+          list.push({
+            tone: "good", kicker: "Plan delivery", title: "Above monthly plan",
+            detail: `${advisor.name} has delivered ${fmtMoneyPrecise(s.mtd)} against a ${fmtMoneyPrecise(s.plan)} plan (${fmtPct(s.attainment)}).`,
+            action: "Protect the run-rate through month-end."
+          });
+        } else {
+          list.push({
+            tone: s.attainment >= 90 ? "warn" : "bad", kicker: "Plan delivery", title: "Behind monthly plan",
+            detail: `${advisor.name} has delivered ${fmtMoneyPrecise(s.mtd)} against a ${fmtMoneyPrecise(s.plan)} plan (${fmtPct(s.attainment)}), ${fmtMoneyPrecise(s.plan - s.mtd)} short.`,
+            action: "Review pipeline and reprioritise the top opportunities."
+          });
+        }
+        list.push({
+          tone: "info", kicker: "Momentum", title: s.delta >= 0 ? "Growing versus previous month" : "Down versus previous month",
+          detail: `${fmtSignedPct(s.delta)} versus ${fmtMoneyPrecise(s.prev)} in the previous period.`,
+          action: s.delta >= 0 ? "Repeat the campaigns that drove the uplift." : "Review advisor activity and conversion rates."
+        });
+        const paceOk = s.daily >= s.planDaily;
+        list.push({
+          tone: paceOk ? "good" : "warn", kicker: "Daily pace",
+          title: paceOk ? "Daily average is above plan pace" : "Daily average is below plan pace",
+          detail: `${fmtCompact(s.daily)} per day across ${DAYS_ELAPSED} days versus a plan pace of ${fmtCompact(s.planDaily)} per day.`,
+          action: paceOk ? "Manage capacity to sustain the pace." : "Focus on daily activity to close the pace gap."
+        });
+        return list;
+      }
+
+      /* ------------------------------------------------------------- view renderers */
+      function renderOverview() {
+        const t = networkTotals();
+        const p = PERIOD[state.period];
+        const count = PERIOD_MONTH_COUNT[state.period];
+        const trendSub = $("#trendSub");
+        if (trendSub) trendSub.textContent = `Monthly booked sales · EUR millions · ${p.label}`;
+        const chip = $("#trendChip");
+        if (chip) chip.textContent = `${MONTHS[0]} – ${MONTHS[count - 1]} 2026`;
+        drawTrend(t);
+        renderMix(t);
+        const sub = $("#branchSubOverview");
+        if (sub) sub.textContent = `Leading branches by booked value and plan attainment · ${t.scope.length} branches in scope`;
+        const branchChip = $("#branchChipOverview");
+        if (branchChip) branchChip.textContent = `${p.label} · ${REGION_LABEL[state.region]}`;
+        $("#branchTableOverview").innerHTML = branchTableHTML();
+        $("#actionsOverview").innerHTML = insightsHTML(networkInsights(t));
+      }
+
+      function renderFunnel(t) {
+        const host = $("#funnel");
+        if (!host) return;
+        const stages = [
+          { name: "Inbound enquiries", note: "Top of funnel", cases: 14280, amountShare: 1, share: 1 },
+          { name: "Qualified opportunities", note: "Needs identified", cases: 8640, amountShare: .72, share: .68 },
+          { name: "Risk approved", note: "Credit decision passed", cases: 5450, amountShare: .543, share: .54 },
+          { name: "Booked & disbursed", note: "Sales in period", cases: 3840, amountShare: .377, share: .37 }
+        ];
+        const scale = t.ratio * t.pf * t.cf;
+        host.innerHTML = stages.map(s => {
+          const cases = Math.round(s.cases * scale);
+          const amount = t.pipeline * s.amountShare;
+          return `<div class="funnel-row">
+            <div class="funnel-label">
+              <div><div class="funnel-name">${esc(s.name)} <span class="funnel-share">${Math.round(s.share * 100)}%</span></div><small>${esc(s.note)}</small></div>
+              <div class="funnel-nums"><b>${fmtInt(cases)} cases</b><small>${fmtMoney(amount)}</small></div>
+            </div>
+            <div class="funnel-track"><i style="width:${(s.share * 100).toFixed(0)}%"></i></div>
+          </div>`;
+        }).join("");
+      }
+
+      function renderPacing(t) {
+        const host = $("#pacing");
+        if (!host) return;
+        const p = PERIOD[state.period];
+        const shortfall = Math.max(t.plan - t.sales, 0);
+        const remaining = Math.max(1, p.days - DAYS_ELAPSED);
+        const reqDaily = shortfall / remaining;
+        const gap = t.sales - t.plan;
+        const elapsedPct = (DAYS_ELAPSED / p.days) * 100;
+        const st = attainmentStatus(t.attainment);
+        const attCls = st.cls === "good" ? "good" : st.cls === "warn" ? "warn" : "bad";
+        host.innerHTML = `<div class="pace-rows">
+            <div class="pace-row">
+              <div class="pace-row-head"><span>Month timeline</span><b>Day ${DAYS_ELAPSED} of ${p.days} · ${elapsedPct.toFixed(0)}%</b></div>
+              <div class="pace-track muted"><i style="width:${elapsedPct.toFixed(1)}%"></i></div>
+            </div>
+            <div class="pace-row">
+              <div class="pace-row-head"><span>Plan delivered</span><b class="${attCls}">${fmtPct(t.attainment)} of target</b></div>
+              <div class="pace-track ${attCls === "good" ? "" : attCls}"><i style="width:${clamp((t.attainment / 120) * 100, 0, 100).toFixed(1)}%"></i><span class="pace-target" style="left:83.333%" aria-hidden="true"></span></div>
+              <div class="pace-note">Track scaled to 120% · marker at 100% target</div>
+            </div>
+          </div>
+          <div class="pace-stats">
+            <div class="pace-stat"><span>Sales vs plan</span><b class="${gap >= 0 ? "good" : "bad"}">${fmtMoneySigned(gap)}</b><small>${gap >= 0 ? "ahead of target" : "behind target"}</small></div>
+            <div class="pace-stat"><span>Required daily run-rate</span><b>${shortfall > 0 ? fmtMoney(reqDaily, 2) : "EUR 0.00M"}</b><small>${shortfall > 0 ? `over ${remaining} remaining days` : "plan already covered"}</small></div>
+            <div class="pace-stat"><span>Month-end forecast</span><b>${fmtMoney(t.forecast)}</b><small>+7.5% vs previous period</small></div>
+          </div>`;
+      }
+
+      function renderPipeline() {
+        const t = networkTotals();
+        const p = PERIOD[state.period];
+        const funnelSub = $("#funnelSub");
+        if (funnelSub) funnelSub.textContent = `Current month conversion · ${p.label} · ${REGION_LABEL[state.region]}`;
+        renderFunnel(t);
+        renderPacing(t);
+        const rows = WATCHLIST.filter(r => state.region === "all" || r.region === "all" || r.region === state.region);
+        const watchSub = $("#watchSub");
+        if (watchSub) watchSub.textContent = `Operational signals requiring a manager decision · ${rows.length} signal${rows.length === 1 ? "" : "s"} in scope`;
+        const chip = $("#watchChip");
+        if (chip) chip.textContent = `${p.label} · ${REGION_LABEL[state.region]}`;
+        $("#watchlist").innerHTML = watchTableHTML(rows);
+        $("#actionsPipeline").innerHTML = insightsHTML(pipelineInsights(t, rows));
+      }
+
+      function renderRegionList() {
+        const host = $("#regionList");
+        if (!host) return;
+        const stats = regionStats();
+        host.innerHTML = `<div class="region-list">${stats.map(r => {
+          const st = attainmentStatus(r.attainment);
+          return `<div class="region-row">
+            <div class="region-head">
+              <div><strong>${r.label} region</strong><span class="cell-sub">${r.branches} branches · ${fmtInt(r.clients)} clients</span></div>
+              <div class="region-nums"><b>${fmtMoney(r.sales)}</b><span class="pill ${st.cls}">${fmtPct(r.attainment)}</span></div>
+            </div>
+            <div class="mini-bar wide ${st.cls}" aria-hidden="true"><i style="width:${clamp(r.attainment, 0, 100).toFixed(1)}%"></i></div>
+            <div class="region-foot"><span>${fmtPct(r.share)} of network sales</span><span>${st.label}</span></div>
+          </div>`;
+        }).join("")}</div>`;
+      }
+
+      function renderBranches() {
+        const t = networkTotals();
+        const p = PERIOD[state.period];
+        const sub = $("#regionChartSub");
+        if (sub) sub.textContent = `Booked sales value · EUR millions · ${p.label}`;
+        drawRegion();
+        renderRegionList();
+        const bsub = $("#branchSubBranches");
+        if (bsub) bsub.textContent = `All branches in scope · sorted by ${sortLabel(state.sortKey)} (${state.sortDir === "asc" ? "ascending" : "descending"})`;
+        const chip = $("#branchChipBranches");
+        if (chip) chip.textContent = `${t.scope.length} branches · ${REGION_LABEL[state.region]}`;
+        $("#branchTableBranches").innerHTML = branchTableHTML();
+        $("#actionsBranches").innerHTML = insightsHTML(networkInsights(t));
+      }
+
+      function renderResults() {
+        const advisor = advisorById(state.advisor);
+        const s = advisorStats(advisor);
+        const p = PERIOD[state.period];
+        const note = $("#resultScopeNote");
+        if (note) note.innerHTML = `Personal results are scoped to <b>${esc(advisor.name)}</b> · ${esc(p.label)} · as of day ${DAYS_ELAPSED} of ${p.days}`;
+        const st = attainmentStatus(s.attainment);
+        const attClass = st.cls === "good" ? "accent" : st.cls === "warn" ? "warn" : "bad";
+        const pp = s.attainment - 100;
+        const paceOk = s.daily >= s.planDaily;
+        const cards = [
+          {
+            label: "Month to date", value: fmtMoneyPrecise(s.mtd),
+            delta: fmtSignedPct(s.delta), deltaClass: s.delta >= 0 ? "good" : "bad", deltaNote: "vs previous month",
+            foot: `Previous month ${fmtMoneyPrecise(s.prev)}`, status: s.delta >= 0 ? "good" : "warn"
+          },
+          {
+            label: "Monthly plan", value: fmtMoneyPrecise(s.plan),
+            delta: `Day ${DAYS_ELAPSED}`, deltaClass: "neutral", deltaNote: `of ${p.days} calendar days`,
+            foot: `Plan daily run-rate ${fmtCompact(s.planDaily)}`, status: "info"
+          },
+          {
+            label: "Plan attainment", value: fmtPct(s.attainment), valueClass: attClass,
+            delta: `${pp >= 0 ? "+" : ""}${pp.toFixed(1)} pp`, deltaClass: pp >= 0 ? "good" : "bad", deltaNote: "vs target",
+            foot: pp >= 0 ? `Ahead by ${fmtMoneyPrecise(s.mtd - s.plan)}` : `Short by ${fmtMoneyPrecise(s.plan - s.mtd)}`, status: st.cls
+          },
+          {
+            label: "Daily average", value: fmtCompact(s.daily),
+            delta: paceOk ? "Above" : "Below", deltaClass: paceOk ? "good" : "bad", deltaNote: `plan pace of ${fmtCompact(s.planDaily)}`,
+            foot: `${DAYS_ELAPSED} days elapsed`, status: paceOk ? "good" : "warn"
+          }
+        ];
+        $("#resultKpis").innerHTML = cards.map(kpiHTML).join("");
+        drawResultChart(advisor);
+        $("#advisorTable").innerHTML = advisorTableHTML();
+        $("#actionsResults").innerHTML = insightsHTML(personalInsights(advisor, s));
+      }
+
+      function renderBrief() {
+        const advisor = advisorById(state.advisor);
+        const s = advisorStats(advisor);
+        const p = PERIOD[state.period];
+        const t = networkTotals();
+        const st = attainmentStatus(s.attainment);
+        const series = cumulativeSeries(advisor);
+        const paper = $("#briefPaper");
+        if (!paper) return;
+        const note = $("#briefToolbarNote");
+        if (note) note.textContent = `${p.label} · as of day ${DAYS_ELAPSED} of ${p.days} · ${advisor.name}`;
+        const attClass = s.attainment >= 100 ? "accent" : st.cls === "warn" ? "warn" : "bad";
+        const tiles = [
+          { label: "Month to date", value: fmtMoneyPrecise(s.mtd) },
+          { label: "Monthly plan", value: fmtMoneyPrecise(s.plan) },
+          { label: "Plan attainment", value: fmtPct(s.attainment), cls: attClass },
+          { label: "Vs previous month", value: fmtSignedPct(s.delta), cls: s.delta >= 0 ? "good" : "bad" },
+          { label: "Daily average", value: fmtCompact(s.daily) },
+          { label: "Plan daily run-rate", value: fmtCompact(s.planDaily) }
+        ];
+        const rows = series.actual.map((cum, i) => {
+          const prevCum = i > 0 ? series.actual[i - 1] : 0;
+          const daily = cum - prevCum;
+          const planCum = series.plan[i];
+          const prevSeries = series.prev[i];
+          const att = planCum > 0 ? (cum / planCum) * 100 : 0;
+          const vsPrev = prevSeries > 0 ? ((cum - prevSeries) / prevSeries) * 100 : 0;
+          return `<tr${i === series.actual.length - 1 ? ' class="is-latest"' : ""}>
+            <td>2026-${p.mm}-${String(i + 1).padStart(2, "0")}</td>
+            <td class="num">${i + 1}</td>
+            <td class="num">${fmtCompact(daily)}</td>
+            <td class="num"><b>${fmtCompact(cum)}</b></td>
+            <td class="num">${fmtCompact(planCum)}</td>
+            <td class="num ${att >= 100 ? "good" : att >= 90 ? "warn" : "bad"}">${fmtPct(att)}</td>
+            <td class="num">${fmtCompact(prevSeries)}</td>
+            <td class="num ${vsPrev >= 0 ? "good" : "bad"}">${fmtSignedPct(vsPrev)}</td>
+          </tr>`;
+        }).join("");
+        const totalRow = `<tr>
+          <td>Month to date</td>
+          <td class="num">${DAYS_ELAPSED}</td>
+          <td class="num">—</td>
+          <td class="num">${fmtCompact(s.mtd)}</td>
+          <td class="num">${fmtCompact(s.plan)}</td>
+          <td class="num ${s.attainment >= 100 ? "good" : s.attainment >= 90 ? "warn" : "bad"}">${fmtPct(s.attainment)}</td>
+          <td class="num">${fmtCompact(s.prev)}</td>
+          <td class="num ${s.delta >= 0 ? "good" : "bad"}">${fmtSignedPct(s.delta)}</td>
+        </tr>`;
+        paper.innerHTML = `<header class="brief-head">
+            <div class="brief-kicker">Sales Network MIS</div>
+            <h2 class="brief-title">Daily MIS Brief — ${esc(advisor.name)}</h2>
+            <div class="brief-meta">${esc(advisor.role)} · ${esc(advisor.branch)} · ${esc(p.label)} · as of day ${DAYS_ELAPSED} of ${p.days}</div>
+          </header>
+          <div class="brief-rule" aria-hidden="true"></div>
+          <div class="brief-strip">
+            <strong>Network (top KPIs)</strong>
+            <span>Sales in period <b>${fmtMoney(t.sales)}</b></span>
+            <span>Loan volume <b>${fmtMoney(t.mixAmount.loans)}</b></span>
+            <span>Clients acquired <b>${fmtInt(t.clients)}</b></span>
+            <span>Campaign ROI <b>3.4×</b></span>
+          </div>
+          <div class="brief-kpis">${tiles.map(tile => `<div class="brief-tile"><span>${esc(tile.label)}</span><b class="${tile.cls || ""}">${esc(tile.value)}</b></div>`).join("")}</div>
+          <div class="brief-chart">
+            <div class="brief-chart-head"><strong>Cumulative sales within the month</strong><span>Daily sales, cumulative · plan and previous month at the same point</span></div>
+            <div class="chart-host" id="briefChart"></div>
+            <div class="chart-legend" aria-hidden="true">
+              <span><i class="dot dot-teal"></i>Actual</span>
+              <span><i class="dot dot-plan"></i>Plan</span>
+              <span><i class="dot dot-prev"></i>Previous month</span>
+            </div>
+          </div>
+          <div class="brief-table">
+            <div class="brief-table-head"><strong>Day-by-day cumulative</strong><span>Daily sales, cumulative plan and previous month at the same point</span></div>
+            <div class="table-wrap">
+              <table class="data-table brief-data-table">
+                <thead><tr>
+                  <th scope="col">Date</th><th scope="col" class="num">Day</th><th scope="col" class="num">Daily sales</th>
+                  <th scope="col" class="num">Cumulative</th><th scope="col" class="num">Plan (cum.)</th>
+                  <th scope="col" class="num">Attainment %</th><th scope="col" class="num">Prev. month cum.</th>
+                  <th scope="col" class="num">Vs prev. month %</th>
+                </tr></thead>
+                <tbody>${rows}</tbody>
+                <tfoot>${totalRow}</tfoot>
+              </table>
+            </div>
+          </div>
+          <div class="brief-foot">Reporting method: illustrative MIS snapshot · Deterministic demo data · Exports are generated locally in the browser.</div>`;
+        drawBriefChart(advisor);
+      }
+
+      /* ------------------------------------------------------------------ app */
+      function renderAll() {
+        const meta = VIEW_META[state.view];
+        $("#title").textContent = meta.title;
+        $("#subtitle").textContent = meta.subtitle;
+        document.body.dataset.view = state.view;
+        if ($("#period").value !== state.period) $("#period").value = state.period;
+        if ($("#region").value !== state.region) $("#region").value = state.region;
+        if ($("#channel").value !== state.channel) $("#channel").value = state.channel;
+        if ($("#advisorSelect").value !== state.advisor) $("#advisorSelect").value = state.advisor;
+        if ($("#briefAdvisor").value !== state.advisor) $("#briefAdvisor").value = state.advisor;
+
+        $$("button[data-view]", $("#menu")).forEach(btn => {
+          const active = btn.dataset.view === state.view;
+          btn.classList.toggle("active", active);
+          if (active) btn.setAttribute("aria-current", "page"); else btn.removeAttribute("aria-current");
+        });
+        $$(".view").forEach(sec => {
+          const active = sec.dataset.view === state.view;
+          sec.hidden = !active;
+          sec.classList.toggle("is-active", active);
+        });
+        const networkViews = ["overview", "pipeline", "branches"];
+        $("#kpis").hidden = !networkViews.includes(state.view);
+        $("#resetFilters").disabled = state.period === "aug" && state.region === "all" && state.channel === "all";
+        if (networkViews.includes(state.view)) renderNetworkKpis();
+        if (state.view === "overview") renderOverview();
+        else if (state.view === "pipeline") renderPipeline();
+        else if (state.view === "branches") renderBranches();
+        else if (state.view === "results") renderResults();
+        else if (state.view === "brief") renderBrief();
+      }
+
+      function redrawActiveCharts() {
+        const t = networkTotals();
+        if (state.view === "overview") drawTrend(t);
+        else if (state.view === "branches") drawRegion();
+        else if (state.view === "results") drawResultChart(advisorById(state.advisor));
+        else if (state.view === "brief") drawBriefChart(advisorById(state.advisor));
+      }
+
+      /* ----------------------------------------------------------------- toast */
+      let toastTimer = null;
+      function showToast(message, kind) {
+        const el = $("#toast");
+        el.textContent = message;
+        el.className = `toast show${kind === "success" ? " success" : ""}`;
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+      }
+
+      /* -------------------------------------------------------------- export */
+      function csvCell(value) {
+        const s = String(value);
+        return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      }
+
+      function buildCSV() {
+        const p = PERIOD[state.period];
+        const t = networkTotals();
+        const rows = [];
+        if (state.view === "overview" || state.view === "branches") {
+          rows.push(["Branch", "Area", "Region", "Booked value (EUR M)", "Target attainment (%)", "New clients", "Status"]);
+          sortedScopedBranches().forEach(b => {
+            const st = attainmentStatus(b.target);
+            rows.push([b.name, b.area, b.region, (b.value * t.pf * t.cf).toFixed(1), b.target.toFixed(1), Math.round(b.clients * t.pf), st.label]);
+          });
+          rows.push(["Total in scope", "", REGION_LABEL[state.region], t.sales.toFixed(1), t.attainment.toFixed(1), t.clients, attainmentStatus(t.attainment).label]);
+        } else if (state.view === "pipeline") {
+          rows.push(["Signal", "Detail", "Owner", "Impact (EUR M)", "Next action", "Priority"]);
+          WATCHLIST.filter(r => state.region === "all" || r.region === "all" || r.region === state.region).forEach(r => {
+            rows.push([r.signal, r.detail, r.owner, r.impact.toFixed(1), r.action, r.priority]);
+          });
+        } else if (state.view === "results") {
+          rows.push(["Advisor", "Role", "Branch", "Month to date (EUR M)", "Plan (EUR M)", "Attainment (%)", "Status"]);
+          [...ADVISORS].sort((a, b) => b.mtd - a.mtd).forEach(a => {
+            const s = advisorStats(a);
+            rows.push([a.name, a.role, a.branch, s.mtd.toFixed(2), s.plan.toFixed(2), s.attainment.toFixed(1), attainmentStatus(s.attainment).label]);
+          });
+        } else if (state.view === "brief") {
+          const advisor = advisorById(state.advisor);
+          const series = cumulativeSeries(advisor);
+          rows.push(["Date", "Day", "Daily sales (EUR M)", "Cumulative (EUR M)", "Plan cumulative (EUR M)", "Attainment (%)", "Previous month cumulative (EUR M)", "Vs previous month (%)"]);
+          series.actual.forEach((cum, i) => {
+            const prevCum = i > 0 ? series.actual[i - 1] : 0;
+            const planCum = series.plan[i], prevSeries = series.prev[i];
+            rows.push([
+              `2026-${p.mm}-${String(i + 1).padStart(2, "0")}`, i + 1, (cum - prevCum).toFixed(3), cum.toFixed(3), planCum.toFixed(3),
+              (cum / planCum * 100).toFixed(1), prevSeries.toFixed(3), ((cum - prevSeries) / prevSeries * 100).toFixed(1)
+            ]);
+          });
+        }
+        return rows.map(r => r.map(csvCell).join(",")).join("\r\n");
+      }
+
+      /* --------------------------------------------------------------- events */
+      const sidebar = $("#sidebar");
+      const menuToggle = $("#menuToggle");
+      function setMenu(open) {
+        sidebar.classList.toggle("menu-open", open);
+        menuToggle.setAttribute("aria-expanded", String(open));
+      }
+      menuToggle.addEventListener("click", () => setMenu(!sidebar.classList.contains("menu-open")));
+
+      $("#menu").addEventListener("click", event => {
+        const btn = event.target.closest("button[data-view]");
+        if (!btn) return;
+        setMenu(false);
+        if (state.view === btn.dataset.view) return;
+        state.view = btn.dataset.view;
+        renderAll();
+        const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+      });
+
+      ["period", "region", "channel"].forEach(id => {
+        const el = $("#" + id);
+        el.addEventListener("change", () => { state[id] = el.value; renderAll(); });
+      });
+
+      $("#resetFilters").addEventListener("click", () => {
+        state.period = "aug";
+        state.region = "all";
+        state.channel = "all";
+        renderAll();
+        showToast("Filters reset to the August 2026 network view");
+      });
+
+      ["advisorSelect", "briefAdvisor"].forEach(id => {
+        const el = $("#" + id);
+        el.addEventListener("change", () => { state.advisor = el.value; renderAll(); });
+      });
+
+      document.addEventListener("click", event => {
+        const advisorBtn = event.target.closest(".advisor-link[data-advisor]");
+        if (advisorBtn) {
+          const id = advisorBtn.dataset.advisor;
+          if (state.advisor !== id) {
+            state.advisor = id;
+            renderAll();
+            const fresh = document.querySelector(`.advisor-link[data-advisor="${id}"]`);
+            if (fresh) fresh.focus();
+          }
+          return;
+        }
+        const sortBtn = event.target.closest("[data-sort]");
+        if (sortBtn) {
+          const key = sortBtn.dataset.sort;
+          if (state.sortKey === key) state.sortDir = state.sortDir === "asc" ? "desc" : "asc";
+          else {
+            state.sortKey = key;
+            state.sortDir = (key === "name" || key === "region") ? "asc" : "desc";
+          }
+          renderAll();
+          const fresh = document.querySelector(`.view.is-active [data-sort="${key}"]`);
+          if (fresh) fresh.focus();
+        }
+      });
+
+      $("#themeToggle").addEventListener("click", () => {
+        const root = document.documentElement;
+        const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        root.setAttribute("data-theme", next);
+        try { localStorage.setItem("mis-showcase-theme", next); } catch (e) { /* private mode */ }
+        syncThemeMeta();
+      });
+
+      function syncThemeMeta() {
+        const dark = document.documentElement.getAttribute("data-theme") === "dark";
+        const btn = $("#themeToggle");
+        btn.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
+        btn.title = dark ? "Switch to light mode" : "Switch to dark mode";
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute("content", dark ? "#0b141c" : "#0f2530");
+      }
+
+      $("#printTop").addEventListener("click", () => window.print());
+      $("#briefPrint").addEventListener("click", () => window.print());
+
+      $("#exportBtn").addEventListener("click", () => {
+        const csv = buildCSV();
+        const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `sales-network-mis-${state.view}-${state.period}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast(`${VIEW_META[state.view].title} exported as CSV`, "success");
+      });
+
+      const dialog = $("#aboutDialog");
+      $("#aboutBtn").addEventListener("click", () => dialog.showModal());
+      dialog.addEventListener("click", event => {
+        if (event.target === dialog) dialog.close();
+      });
+      $$("[data-close-dialog]", dialog).forEach(btn => btn.addEventListener("click", () => dialog.close()));
+
+      document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && sidebar.classList.contains("menu-open")) {
+          setMenu(false);
+          menuToggle.focus();
+        }
+      });
+
+      let resizeTimer = null;
+      window.addEventListener("resize", () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(redrawActiveCharts, 120);
+      });
+
+      /* ------------------------------------------------------------------ init */
+      syncThemeMeta();
+      renderAll();
+    })();
   </script>
 </body>
 </html>
