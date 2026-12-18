@@ -15,7 +15,7 @@ import os
 import stat
 import time
 from collections.abc import AsyncGenerator
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from ._errors import error_from_response
 from ._extab import check_remote_path
@@ -757,7 +757,10 @@ class ProtocolHandler:
                     "(no ReadyForQuery). Reconnect required."
                 )
             try:
-                return await asyncio.wait_for(conn._read(n), timeout=remaining)
+                return cast(
+                    bytes,
+                    await asyncio.wait_for(conn._read(n), timeout=remaining),
+                )
             except asyncio.TimeoutError as exc:
                 raise InterfaceError(
                     "Connection protocol out of sync: orphaned response incomplete "
