@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sales Network MIS | Showcase</title>
   <meta name="description" content="Standalone showcase of a retail sales network MIS — executive KPIs, plan pacing, branch network, advisor results and a print-ready daily brief.">
-  <meta name="theme-color" content="#0f2530">
+  <meta name="theme-color" content="#10213a">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f7c8c'/%3E%3Cpath d='M8 21V11m0 6 5-5 4 4 7-8' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <script>
     /* Apply the saved or OS theme before first paint to avoid a flash. */
@@ -27,18 +27,18 @@
     :root {
       color-scheme: light;
       --sidebar-w: 236px;
-      --bg: #eef2f6;
+      --bg: #f3f6fa;
       --bg-accent: #dceef0;
       --panel: #ffffff;
       --panel-2: #f7f9fc;
       --panel-3: #eef3f8;
       --border: #e0e7ee;
       --border-strong: #c9d5e0;
-      --text: #17252f;
+      --text: #11243e;
       --text-soft: #2f4353;
-      --muted: #61788a;
+      --muted: #53677e;
       --muted-2: #8b9bab;
-      --accent: #0f7c8c;
+      --accent: #007c80;
       --accent-2: #0a5f6c;
       --accent-3: #49b3bd;
       --accent-soft: #e2f2f4;
@@ -52,12 +52,12 @@
       --bad-soft: #fbeaeb;
       --info: #2f6fb0;
       --info-soft: #e8f1fa;
-      --sidebar-bg: #0f2530;
-      --sidebar-bg-2: #163541;
+      --sidebar-bg: #10213a;
+      --sidebar-bg-2: #132944;
       --sidebar-line: rgba(255, 255, 255, .08);
       --sidebar-text: #b7c8d6;
       --sidebar-muted: #7f97a6;
-      --sidebar-active: #1e4753;
+      --sidebar-active: #155263;
       --sidebar-accent: #6fd0cf;
       --radius: 14px;
       --radius-sm: 9px;
@@ -70,12 +70,13 @@
       --transition: .16s ease;
       --chart-grid: #e9eef3;
       --chart-tick: #77899a;
-      --chart-plan: #6f76d8;
+      --chart-plan: #595ed4;
       --chart-prev: #d99a2b;
       --font-sans: "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
       --font-mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Menlo, Consolas, monospace;
     }
 
+    @media screen {
     :root[data-theme="dark"] {
       color-scheme: dark;
       --bg: #0b141c;
@@ -119,6 +120,7 @@
       --chart-tick: #8ba1af;
       --chart-plan: #8f95f0;
       --chart-prev: #e0ad4a;
+    }
     }
 
     /* ------------------------------------------------------------------- base */
@@ -309,7 +311,7 @@
       flex-shrink: 0;
       border-radius: 6px;
       border: 1px solid rgba(255, 255, 255, .18);
-      background: linear-gradient(140deg, #2b8193, #1e6070);
+      background: linear-gradient(140deg, #18c8b0, #00848c);
       color: #fff;
       font-size: 11.5px;
       font-weight: 700;
@@ -842,7 +844,7 @@
     .insight-title { display: block; color: var(--text); font-size: 13px; font-weight: 650; line-height: 1.35; }
     .insight p { margin: 5px 0 0; color: var(--text-soft); font-size: 12px; line-height: 1.55; }
     .insight-action { margin-top: 9px; color: var(--accent); font-size: 11.5px; font-weight: 600; line-height: 1.45; }
-    .insight-action span { display: inline-block; margin-left: 2px; }
+
 
     /* ---------------------------------------------------------------- funnel */
     .funnel { display: grid; gap: 16px; }
@@ -1075,6 +1077,45 @@
     }
 
     /* ------------------------------------------------------------ responsive */
+    .case-strip { margin-top: 24px; }
+    .brand { padding: 22px 16px; }
+    .brand-title { font-size: 15px; }
+    .brand-sub, .side-note-tag { font-size: 11px; }
+    .menu { padding-inline: 12px; }
+    .menu-item { padding: 13px 12px; font-size: 14px; gap: 12px; }
+    .menu-icon svg { width: 18px; height: 18px; }
+    .menu-sep { margin-top: 16px; }
+    .page-eyebrow { color: var(--accent); }
+    .toolbar { border-radius: 12px; border-color: var(--border); }
+    .toolbar label { font-size: 10px; }
+    #kpis .kpi::after { display: none; }
+    #kpis .kpi-label { padding: 0; font-size: 12px; text-transform: none; letter-spacing: 0; }
+    #kpis .kpi-value { font-size: clamp(21px, 1.9vw, 32px); }
+    .spark { width: 100%; height: 36px; margin: 12px 0 6px; color: #009c91; }
+    .spark.attainment { color: var(--chart-plan); }
+    .spark.clients { color: #3986dd; }
+    .spark.pipeline { color: #ac65d3; }
+    .spark.forecast { color: #d98a22; }
+    .card-head { background: var(--panel); }
+    .card-head h2 { font-size: 17px; }
+    .card-sub, .mix-name small, .mix-item b, .kpi-foot { font-size: 12px; }
+    .mix-name { font-size: 13px; }
+    .mix-list { gap: 17px; }
+    .variance.good { color: var(--good); }
+    .variance.bad { color: var(--bad); }
+    #trendChart { position: relative; }
+    .month-hit { position: absolute; inset-block: 0; background: transparent; padding: 0; border: 0; border-radius: 6px; cursor: pointer; }
+    .month-hit:focus-visible { outline: 2px solid var(--accent); }
+    .month-hit.selected { background: rgba(0, 164, 151, .08); }
+    #view-overview .dash { border-top-style: solid; }
+    #view-overview .chart-legend { flex-wrap: wrap; }
+    @media (min-width: 1021px) and (max-width: 1380px) {
+      .mix-layout { grid-template-columns: 1fr; gap: 12px; padding: 12px 16px; }
+      .mix-list { grid-template-columns: 1fr 1fr; gap: 10px; }
+      .donut { width: 146px; height: 146px; }
+      .donut::after { inset: 20px; }
+      .donut-center strong { font-size: 15px; }
+    }
     @media (max-width: 1200px) {
       .kpi-grid:not(.kpi-grid-4) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
       .kpi-grid:not(.kpi-grid-4) .kpi { grid-column: span 2; }
@@ -1147,14 +1188,31 @@
       .toast { left: 14px; right: 14px; bottom: 14px; max-width: none; }
       .data-table td, .data-table th, .data-table tfoot td { padding-left: 12px; padding-right: 12px; }
     }
+    @media (max-width: 640px) {
+      .brand { padding: 12px 14px; }
+      .page-eyebrow { display: none; }
+      #kpis .kpi { padding: 11px; }
+      #kpis .kpi-value { margin-top: 4px; font-size: clamp(17px, 5vw, 22px); }
+      #kpis .spark { height: 22px; margin: 8px 0 0; }
+      #kpis .kpi-foot { font-size: 11px; margin-top: 6px; padding-top: 5px; }
+      #kpis .kpi:last-child .spark { position: absolute; width: 35%; right: 12px; top: 20px; height: 32px; }
+      #trendChip { display: none; }
+      .branch-table tbody td:first-child { position: sticky; left: 0; background: var(--panel); z-index: 1; }
+      .branch-table .branch-cell { min-width: 0; }
+      .branch-table .rank { display: none; }
+    }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { transition: none !important; animation-duration: .001ms !important; scroll-behavior: auto !important; }
     }
 
     /* ----------------------------------------------------------------- print */
     @media print {
-      @page { margin: 12mm; }
-      body { background: #fff !important; color: #17252f; }
+      @page { margin: 12mm; size: A4; }
+      .month-hit, #branchChipOverview { display: none; }
+      .branch-table { min-width: 0; }
+      .branch-table td, .branch-table th { padding: 5px; font-size: 10px; }
+      .brief-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+      body { background: #fff !important; color: #11243e; }
       body::before, .sidebar, .skip-link, .topbar-actions, .toolbar, .case-strip,
       .brief-toolbar, .subbar, .toast, .modal { display: none !important; }
       .app { display: block; }
@@ -1189,10 +1247,10 @@
   <div class="app" id="app">
     <aside class="sidebar" id="sidebar">
       <div class="brand">
-        <div class="brand-logo" aria-hidden="true">MIS</div>
+        <div class="brand-logo" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 26 26" fill="currentColor"><rect x="3" y="14" width="5" height="9" rx="1.5"/><rect x="10.5" y="8" width="5" height="15" rx="1.5"/><rect x="18" y="3" width="5" height="20" rx="1.5"/></svg></div>
         <div class="brand-text">
           <div class="brand-title">Sales Network MIS</div>
-          <div class="brand-sub">Retail reporting showcase</div>
+          <div class="brand-sub">Retail banking</div>
         </div>
         <button class="menu-toggle" id="menuToggle" type="button" aria-expanded="false" aria-controls="menu">Menu</button>
       </div>
@@ -1222,8 +1280,8 @@
       </nav>
       <div class="side-note">
         <div class="side-note-title"><span class="pulse" aria-hidden="true"></span>Demo dataset</div>
-        <div class="side-note-meta">Published snapshot<br>12 Aug 2026 · Retail network</div>
-        <div class="side-note-tag">Scope: Network analyst · Illustrative data</div>
+        <div class="side-note-meta">Retail network · Ireland</div>
+        <div class="side-note-tag">Illustrative data · EUR</div>
       </div>
     </aside>
 
@@ -1232,7 +1290,7 @@
         <div class="topbar-copy">
           <div class="page-eyebrow">Retail intelligence <span>/</span> Sales network</div>
           <h1 id="title">Network overview</h1>
-          <div class="page-subtitle" id="subtitle">Executive view of retail sales performance, plan delivery and distribution capacity.</div>
+          <div class="page-subtitle" id="subtitle" aria-live="polite">Executive view of retail sales performance, plan delivery and distribution capacity.</div>
         </div>
         <div class="topbar-actions">
           <button class="icon-btn" id="themeToggle" type="button" aria-label="Switch to dark mode" title="Switch to dark mode">
@@ -1275,22 +1333,7 @@
         </label>
         <button class="toolbar-reset" id="resetFilters" type="button" disabled>Reset</button>
         <span class="toolbar-spacer" aria-hidden="true"></span>
-        <span class="user-badge"><span class="user-dot" aria-hidden="true"></span>Signed in as Network Analyst · Demo</span>
-      </section>
-
-      <section class="case-strip" aria-label="Portfolio case study">
-        <div class="case-copy">
-          <div class="case-eyebrow">Portfolio case study</div>
-          <div class="case-title">Retail performance reporting</div>
-          <div class="case-text">Illustrative data, designed to demonstrate executive MIS, plan pacing and decision support.</div>
-        </div>
-        <div class="case-actions">
-          <a class="btn" href="https://github.com/justybase/nzpy_extended/tree/main/examples/11_mis_dashboard" target="_blank" rel="noreferrer">
-            Source &amp; architecture
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
-          </a>
-          <button class="btn tonal" id="aboutBtn" type="button">What this demonstrates</button>
-        </div>
+        <span class="user-badge"><span class="user-dot" aria-hidden="true"></span><span id="snapshot"></span></span>
       </section>
 
       <section class="kpi-grid" id="kpis" aria-label="Key performance indicators"></section>
@@ -1301,16 +1344,16 @@
           <article class="card chart-card">
             <div class="card-head">
               <div>
-                <h2>Sales value and plan delivery</h2>
-                <div class="card-sub" id="trendSub">Monthly booked sales · EUR millions</div>
+                <h2>Sales vs plan</h2>
+                <div class="card-sub" id="trendSub">Sales through day 12 · EUR millions</div>
               </div>
               <span class="chip" id="trendChip">Jan – Aug 2026</span>
             </div>
             <div class="card-body chart-body">
               <div class="chart-host" id="trendChart"></div>
               <div class="chart-legend" aria-hidden="true">
-                <span><i class="dot dot-teal"></i>Actual</span>
-                <span><i class="dash"></i>Plan</span>
+                <span><i class="dot dot-teal"></i>Booked sales</span>
+                <span><i class="dash"></i>Plan</span><span>EUR millions · through day 12</span>
               </div>
             </div>
           </article>
@@ -1331,7 +1374,7 @@
               <h2>Branch performance</h2>
               <div class="card-sub" id="branchSubOverview">Leading branches by booked value and plan attainment</div>
             </div>
-            <span class="chip" id="branchChipOverview"></span>
+            <button type="button" class="btn tonal" id="branchChipOverview"></button>
           </div>
           <div class="table-wrap" id="branchTableOverview"></div>
         </section>
@@ -1356,7 +1399,7 @@
                 <h2>Lead-to-disbursement funnel</h2>
                 <div class="card-sub" id="funnelSub">Current month conversion across the retail sales network</div>
               </div>
-              <span class="pill good">Healthy velocity</span>
+              <span class="chip">Share of inbound cases</span>
             </div>
             <div class="card-body">
               <div class="funnel" id="funnel"></div>
@@ -1365,8 +1408,8 @@
           <article class="card">
             <div class="card-head">
               <div>
-                <h2>Run-rate control room</h2>
-                <div class="card-sub">Business-day pacing against month-end target</div>
+                <h2>Monthly target pace</h2>
+                <div class="card-sub">Calendar days remaining and required daily sales</div>
               </div>
             </div>
             <div class="card-body" id="pacing"></div>
@@ -1377,7 +1420,7 @@
           <div class="card-head">
             <div>
               <h2>Pipeline watchlist</h2>
-              <div class="card-sub" id="watchSub">Operational signals requiring a manager decision</div>
+              <div class="card-sub" id="watchSub">Example watchlist · all channels</div>
             </div>
             <span class="chip" id="watchChip"></span>
           </div>
@@ -1514,6 +1557,21 @@
         </div>
         <article class="brief" id="briefPaper" aria-label="Daily MIS brief"></article>
       </section>
+      <section class="case-strip" aria-label="Portfolio case study">
+        <div class="case-copy">
+          <div class="case-eyebrow">Portfolio case study</div>
+          <div class="case-title">Retail performance reporting</div>
+          <div class="case-text">Illustrative data, designed to demonstrate executive MIS, plan pacing and decision support.</div>
+        </div>
+        <div class="case-actions">
+          <a class="btn" href="https://github.com/justybase/nzpy_extended/tree/main/examples/11_mis_dashboard" target="_blank" rel="noreferrer">
+            Source &amp; architecture
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>
+          </a>
+          <button class="btn tonal" id="aboutBtn" type="button">What this demonstrates</button>
+        </div>
+      </section>
+
     </main>
   </div>
 
@@ -1528,7 +1586,7 @@
       </button>
     </div>
     <div class="modal-body">
-      <p class="modal-intro">A standalone showcase of the design language and reporting flow from the FastAPI + Netezza MIS example (example 11). Every figure is illustrative and updates consistently from the selected period, region, channel and advisor.</p>
+      <p class="modal-intro">A standalone showcase of the design language and reporting flow from the FastAPI + Netezza MIS example (example 11). Network figures compare the first 12 days of each month against monthly targets. The forecast adds 13.7% of active pipeline to booked sales. Each sparkline shows January through the selected period on its own scale. Advisor examples are independent of network filters.</p>
       <div class="modal-grid">
         <div class="modal-feature">
           <div class="modal-feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10m5 10V4m5 16v-7m5 7V7"/></svg></div>
@@ -1576,10 +1634,10 @@
         { name: "Eastgate", area: "Dublin South", region: "South", value: 11.8, target: 97.5, clients: 198, mix: { loans: 5.2, deposits: 3.1, investments: 2.3, insurance: 1.2 } }
       ];
       const PRODUCTS = [
-        { key: "loans", name: "Loans", color: "#1b8a9a" },
-        { key: "deposits", name: "Term deposits", color: "#6f76d8" },
-        { key: "investments", name: "Investments", color: "#e0a13a" },
-        { key: "insurance", name: "Insurance", color: "#c85a64" }
+        { key: "loans", name: "Loans", color: "#009d99" },
+        { key: "deposits", name: "Term deposits", color: "#595ed4" },
+        { key: "investments", name: "Investments", color: "#f6b447" },
+        { key: "insurance", name: "Insurance", color: "#ee7583" }
       ];
       const ADVISORS = [
         { id: "barry", name: "Ciara Barry", role: "Investment Advisor", branch: "Branch Athlone Town Centre", mtd: 1.31, plan: 1.19, prev: 1.21 },
@@ -1588,14 +1646,14 @@
       ];
       const WATCHLIST = [
         { signal: "Risk approval conversion", detail: "Mortgage queue · Credit operations", owner: "Credit operations", impact: -18.4, action: "Review mortgage queue", priority: "High", region: "all" },
-        { signal: "Eastgate target gap", detail: "South region · Branch network", owner: "South region", impact: -0.3, action: "Assign interim advisor", priority: "High", region: "south" },
+        { signal: "Eastgate staffing gap", detail: "South region · Branch network", owner: "South region", impact: -0.3, action: "Assign interim advisor", priority: "High", region: "south" },
         { signal: "Digital referral capacity", detail: "Network distribution · Digital", owner: "Network distribution", impact: 6.2, action: "Extend partner campaign", priority: "Medium", region: "all" },
         { signal: "North Park pipeline slippage", detail: "North region · Branch network", owner: "North region", impact: -1.1, action: "Coach advisory team", priority: "Medium", region: "north" },
         { signal: "Westside campaign ROI", detail: "West region · Marketing", owner: "West region", impact: 1.8, action: "Scale local campaign", priority: "Medium", region: "west" }
       ];
       const VIEW_META = {
         overview: { title: "Network overview", subtitle: "Executive view of retail sales performance, plan delivery and distribution capacity." },
-        pipeline: { title: "Pipeline & pacing", subtitle: "Manage conversion velocity, business-day pacing and the actions behind the forecast." },
+        pipeline: { title: "Pipeline & pacing", subtitle: "Track conversion, daily sales pace and the month-end forecast." },
         branches: { title: "Branch network", subtitle: "Compare branch productivity, regional coverage and target attainment." },
         results: { title: "My results", subtitle: "Cumulative advisor sales within the month versus plan and previous month." },
         brief: { title: "Daily brief", subtitle: "One-page operational brief with the top network KPIs, ready to print." }
@@ -1606,15 +1664,20 @@
         jun: { factor: .89, label: "June 2026", month: "Jun", mm: "06", days: 30 }
       };
       const CHANNEL = {
-        all: { factor: 1, label: "All channels" },
-        branch: { factor: .9, label: "Branch network" },
-        digital: { factor: .64, label: "Digital referrals" }
+        all: { label: "All channels" },
+        branch: { label: "Branch network" },
+        digital: { label: "Digital referrals" }
       };
       const REGION_LABEL = { all: "All regions", north: "North region", south: "South region", west: "West region" };
       const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug"];
       const PERIOD_MONTH_COUNT = { aug: 8, jul: 7, jun: 6 };
-      const TREND_ACTUAL = [118, 126, 123, 138, 145, 151, 158, 184.2];
-      const TREND_PLAN = [112, 119, 127, 132, 137, 145, 153, 176.4];
+      // Each month is a synthetic snapshot through day 12, indexed from January.
+      const SALES_INDEX = [.61, .73, .67, .82, .76, .89, .94, 1];
+      const PLAN_INDEX = [.66, .69, .74, .77, .82, .85, .98, 1];
+      const CLIENT_INDEX = [.67, .64, .75, .72, .85, .91, .92, 1];
+      const PIPELINE_INDEX = [.57, .68, .64, .77, .86, .79, .89, 1];
+      const DIGITAL_SHARE = { loans: .28, deposits: .46, investments: .35, insurance: .52 };
+      const monthIndex = () => PERIOD_MONTH_COUNT[state.period] - 1;
       const DAYS_ELAPSED = 12;
       const ADVISOR_WEIGHTS = {
         actual: [0.038, 0.051, 0.062, 0.058, 0.076, 0.082, 0.091, 0.096, 0.079, 0.118, 0.094, 0.155],
@@ -1658,49 +1721,45 @@
       /* -------------------------------------------------------------- derivations */
       const TOTAL_RAW = BRANCHES.reduce((s, b) => s + b.value, 0);
 
-      function scopedBranches() {
-        return BRANCHES.filter(b => state.region === "all" || b.region.toLowerCase() === state.region);
+      function scopedBranches(month = monthIndex(), region = state.region) {
+        const channel = state.channel;
+        const split = (total, digital) => channel === "all" ? total : channel === "digital" ? digital : total - digital;
+        return BRANCHES.filter(b => region === "all" || b.region.toLowerCase() === region).map(b => {
+          const mix = {};
+          for (const { key } of PRODUCTS) {
+            const amount = b.mix[key] * SALES_INDEX[month];
+            mix[key] = split(amount, amount * DIGITAL_SHARE[key]);
+          }
+          const value = Object.values(mix).reduce((a, b) => a + b, 0);
+          const targetPlan = b.value * 100 / b.target * PLAN_INDEX[month];
+          const plan = split(targetPlan, targetPlan * .36);
+          const totalClients = Math.round(b.clients * CLIENT_INDEX[month]);
+          const clients = split(totalClients, Math.round(totalClients * .42));
+          return { ...b, mix, value, plan, clients, gap: value - plan, target: value / plan * 100 };
+        });
       }
 
-      function networkTotals() {
-        const pf = PERIOD[state.period].factor;
-        const cf = CHANNEL[state.channel].factor;
-        const scope = scopedBranches();
-        const raw = scope.reduce((s, b) => s + b.value, 0);
-        const ratio = TOTAL_RAW ? raw / TOTAL_RAW : 0;
-        const planBase = scope.reduce((s, b) => s + b.value / (b.target / 100), 0);
-        const sales = raw * pf * cf;
-        const plan = planBase * pf * cf;
-        const attainment = plan > 0 ? (sales / plan) * 100 : 0;
-        const clients = Math.round(scope.reduce((s, b) => s + b.clients, 0) * pf);
-        const pipeline = 412.8 * ratio * pf * cf;
-        const forecast = 189.7 * ratio * pf * cf;
-        const mix = { loans: 0, deposits: 0, investments: 0, insurance: 0 };
-        scope.forEach(b => PRODUCTS.forEach(p => { mix[p.key] += b.mix[p.key]; }));
-        const mixAmount = { loans: 0, deposits: 0, investments: 0, insurance: 0 };
-        PRODUCTS.forEach(p => { mixAmount[p.key] = mix[p.key] * pf * cf; });
+      function networkTotals(month = monthIndex(), region = state.region) {
+        const scope = scopedBranches(month, region);
+        const sum = key => scope.reduce((s, b) => s + b[key], 0);
+        const sales = sum("value"), plan = sum("plan");
+        const pipeline = 412.8 * sales / (TOTAL_RAW * SALES_INDEX[month]) * PIPELINE_INDEX[month];
+        const forecast = sales + pipeline * .137;
+        const mix = {};
+        for (const { key } of PRODUCTS) mix[key] = scope.reduce((s, b) => s + b.mix[key], 0);
         return {
-          pf, cf, scope, raw, ratio, sales, plan, attainment, clients, pipeline, forecast,
-          mix, mixAmount, below: scope.filter(b => b.target < 100)
+          scope, sales, plan, attainment: sales / plan * 100, clients: sum("clients"), pipeline, forecast,
+          mix, below: scope.filter(b => b.target < 100).sort((a, b) => a.gap - b.gap)
         };
       }
 
       function regionStats() {
-        const pf = PERIOD[state.period].factor;
-        const cf = CHANNEL[state.channel].factor;
+        const total = networkTotals(monthIndex(), "all").sales;
         return ["north", "south", "west"].map(key => {
-          const list = BRANCHES.filter(b => b.region.toLowerCase() === key);
-          const raw = list.reduce((s, b) => s + b.value, 0);
-          const sales = raw * pf * cf;
-          const plan = list.reduce((s, b) => s + b.value / (b.target / 100), 0) * pf * cf;
+          const t = networkTotals(monthIndex(), key);
           return {
-            key,
-            label: key.charAt(0).toUpperCase() + key.slice(1),
-            branches: list.length,
-            raw, sales, plan,
-            attainment: plan > 0 ? (sales / plan) * 100 : 0,
-            clients: Math.round(list.reduce((s, b) => s + b.clients, 0) * pf),
-            share: TOTAL_RAW ? (raw / TOTAL_RAW) * 100 : 0
+            key, label: key.charAt(0).toUpperCase() + key.slice(1), branches: t.scope.length,
+            sales: t.sales, plan: t.plan, attainment: t.attainment, clients: t.clients, share: t.sales / total * 100
           };
         });
       }
@@ -1712,9 +1771,10 @@
       function advisorStats(advisor) {
         const p = PERIOD[state.period];
         const pf = p.factor;
-        const mtd = advisor.mtd * pf;
+        const sales = { aug: advisor.mtd, jul: advisor.prev, jun: advisor.mtd * PERIOD.jun.factor, may: advisor.mtd * SALES_INDEX[4] };
+        const mtd = sales[state.period];
         const plan = advisor.plan * pf;
-        const prev = advisor.prev * pf;
+        const prev = sales[{ aug: "jul", jul: "jun", jun: "may" }[state.period]];
         const attainment = plan > 0 ? (mtd / plan) * 100 : 0;
         const delta = prev > 0 ? ((mtd - prev) / prev) * 100 : 0;
         const daily = mtd / DAYS_ELAPSED;
@@ -1726,7 +1786,8 @@
         const stats = advisorStats(advisor);
         const build = (weights, total) => {
           let sum = 0;
-          return weights.map(w => (sum += w * total));
+          const weightTotal = weights.reduce((a, b) => a + b, 0);
+          return weights.map(w => (sum += w * total / weightTotal));
         };
         return {
           actual: build(ADVISOR_WEIGHTS.actual, stats.mtd),
@@ -1736,13 +1797,8 @@
         };
       }
 
-      function trendData(t) {
-        const count = PERIOD_MONTH_COUNT[state.period];
-        const actualShape = TREND_ACTUAL.slice(0, count);
-        const planShape = TREND_PLAN.slice(0, count);
-        const actual = actualShape.map(v => v * t.sales / actualShape[count - 1]);
-        const plan = planShape.map(v => v * t.plan / planShape[count - 1]);
-        return { months: MONTHS.slice(0, count), actual, plan };
+      function historyForScope() {
+        return MONTHS.slice(0, monthIndex() + 1).map((_, i) => networkTotals(i));
       }
 
       function attainmentStatus(att) {
@@ -1761,6 +1817,7 @@
           if (state.sortKey === "name") return b.name.toLowerCase();
           if (state.sortKey === "region") return b.region.toLowerCase();
           if (state.sortKey === "target") return b.target;
+          if (state.sortKey === "gap") return b.gap;
           if (state.sortKey === "clients") return b.clients;
           return b.value;
         };
@@ -1794,52 +1851,43 @@
         return d;
       }
 
-      function drawTrend(t) {
+      function drawTrend() {
         const host = $("#trendChart");
-        if (!host) return;
-        const w = Math.max(300, host.clientWidth || 620);
-        const h = w < 540 ? 228 : 286;
-        const d = trendData(t);
-        const pad = { l: w < 420 ? 40 : 48, r: 16, t: 26, b: 32 };
-        const plotW = w - pad.l - pad.r;
-        const plotH = h - pad.t - pad.b;
-        const maxRaw = Math.max(...d.actual, ...d.plan);
-        const step = niceStep(maxRaw / 4);
-        const yMax = step * 4;
-        const n = d.months.length;
-        const x = i => pad.l + (n > 1 ? i / (n - 1) : .5) * plotW;
-        const y = v => pad.t + plotH - (v / yMax) * plotH;
-        const pts = d.actual.map((v, i) => ({ x: x(i), y: y(v), v }));
-        const planPts = d.plan.map((v, i) => ({ x: x(i), y: y(v), v }));
-        const baseY = pad.t + plotH;
-
-        let svg = `<svg class="chart-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Sales value and plan delivery: actual ${fmtMoney(t.sales)} versus plan ${fmtMoney(t.plan)}">`;
-        svg += `<defs><linearGradient id="trendFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="grad-accent-top"/><stop offset="1" class="grad-accent-bottom"/></linearGradient></defs>`;
-        for (let i = 0; i <= 4; i++) {
-          const val = step * i;
-          const yy = y(val);
-          svg += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" class="${i === 0 ? "c-base" : "c-grid"}"/>`;
-          svg += `<text x="${pad.l - 8}" y="${(yy + 3.5).toFixed(1)}" text-anchor="end" class="c-tick">${fmtTickM(val)}</text>`;
-        }
-        svg += `<path d="${smoothLine(planPts)}" class="c-line-plan"/>`;
-        svg += `<path d="${areaPath(pts, baseY)}" fill="url(#trendFill)" class="c-area"/>`;
-        svg += `<path d="${smoothLine(pts)}" class="c-line-actual"/>`;
-        pts.forEach((p, i) => {
-          svg += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${i === n - 1 ? 4.6 : 3.4}" class="c-point"><title>${d.months[i]} 2026: actual ${fmtMoney(p.v)} · plan ${fmtMoney(planPts[i].v)}</title></circle>`;
+        const rows = historyForScope();
+        const w = Math.max(270, host.clientWidth), h = 222;
+        const step = niceStep(Math.max(...rows.map(r => Math.max(r.sales, r.plan))) / 4);
+        const y = v => h - 28 - v / step * 43;
+        const slot = (w - 40) / rows.length;
+        const x = i => 36 + (i + .5) * slot;
+        const width = Math.min(46, slot * .57);
+        const grid = Array.from({ length: 5 }, (_, i) => `
+          <line class="c-grid" x1="36" x2="${w - 4}" y1="${y(i * step)}" y2="${y(i * step)}"/>
+          <text class="c-tick" text-anchor="end" x="30" y="${y(i * step) + 4}">${fmtTickM(i * step)}</text>`).join("");
+        const bars = rows.map((r, i) => `
+          <rect x="${x(i) - width / 2}" y="${y(r.sales)}" width="${width}" height="${y(0) - y(r.sales)}"
+            rx="4" fill="url(#salesFill)" opacity="${i === rows.length - 1 ? 1 : .78}"/>
+          <text class="c-tick" x="${x(i)}" y="${h - 7}" text-anchor="middle">${MONTHS[i]}</text>
+          ${slot > 44 ? `<text class="c-bar-value" x="${x(i)}" y="${y(Math.max(r.sales, r.plan)) - 11}" text-anchor="middle">${r.sales.toFixed(1)}</text>` : ""}`).join("");
+        const plan = rows.map((r, i) => `${x(i)},${y(r.plan)}`).join(" ");
+        const points = rows.map((r, i) => `<circle class="c-point-plan" cx="${x(i)}" cy="${y(r.plan)}" r="4"/>`).join("");
+        const describe = (r, i) => `${MONTHS[i]} · Sales ${fmtMoney(r.sales)} · Plan ${fmtMoney(r.plan)} · ${fmtPct(r.attainment)}`;
+        host.innerHTML = `<svg class="chart-svg" viewBox="0 0 ${w} ${h}" aria-hidden="true">
+          <defs><linearGradient id="salesFill" x2="0" y2="1">
+            <stop stop-color="#008e92"/><stop offset="1" stop-color="#43c7b5"/>
+          </linearGradient></defs>
+          ${grid}${bars}
+          <polyline fill="none" stroke="var(--chart-plan)" stroke-width="2.5" points="${plan}"/>${points}
+        </svg>
+        ${rows.map((r, i) => `<button type="button" class="month-hit" style="left:${36 + i * slot}px;width:${slot}px"
+          aria-label="${describe(r, i)}"></button>`).join("")}`;
+        const show = i => {
+          $("#trendSub").textContent = describe(rows[i], i);
+          $$(".month-hit", host).forEach((el, j) => el.classList.toggle("selected", i === j));
+        };
+        $$(".month-hit", host).forEach((el, i) => {
+          for (const event of ["pointerenter", "focus", "click"]) el.addEventListener(event, () => show(i));
         });
-        d.months.forEach((m, i) => {
-          svg += `<text x="${x(i).toFixed(1)}" y="${h - 9}" text-anchor="middle" class="c-tick">${m}</text>`;
-        });
-        const last = pts[pts.length - 1];
-        const label = fmtMoney(t.sales);
-        const tagW = Math.max(66, label.length * 6.5 + 16);
-        const tagH = 22;
-        const tagX = clamp(last.x - tagW / 2, pad.l, w - pad.r - tagW);
-        let tagY = last.y - tagH - 12;
-        if (tagY < 2) tagY = last.y + 12;
-        svg += `<g class="c-tag"><rect x="${tagX.toFixed(1)}" y="${tagY.toFixed(1)}" width="${tagW.toFixed(1)}" height="${tagH}" rx="6"/><text x="${(tagX + tagW / 2).toFixed(1)}" y="${(tagY + 15).toFixed(1)}" text-anchor="middle">${label}</text></g>`;
-        svg += "</svg>";
-        host.innerHTML = svg;
+        show(rows.length - 1);
       }
 
       function drawCumulative(host, advisor, hDesktop, hMobile) {
@@ -1946,6 +1994,20 @@
       }
 
       /* ------------------------------------------------------------- html builders */
+      function sparkline({ series, key }) {
+        if (!series) return "";
+        const min = Math.min(...series), range = Math.max(...series) - min || 1;
+        const points = series.map((v, i) => ({ x: i * 160 / (series.length - 1), y: 32 - 28 * (v - min) / range }));
+        const path = smoothLine(points);
+        return `<svg class="spark ${key}" viewBox="0 0 160 38" preserveAspectRatio="none" aria-hidden="true">
+          <defs><linearGradient id="fill-${key}" x2="0" y2="1">
+            <stop stop-color="currentColor" stop-opacity=".22"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+          </linearGradient></defs>
+          <path fill="url(#fill-${key})" d="${path} L160 38 H0 Z"/>
+          <path stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" fill="none" d="${path}"/>
+        </svg>`;
+      }
+
       function kpiHTML(c) {
         const status = c.status || "good";
         const showArrow = c.deltaClass === "good" || c.deltaClass === "bad";
@@ -1957,7 +2019,7 @@
           <div class="kpi-label">${esc(c.label)}</div>
           <div class="kpi-value ${c.valueClass || ""}">${esc(c.value)}</div>
           <div class="kpi-delta"><span class="delta ${c.deltaClass || "good"}">${arrow}${esc(c.delta)}</span><span class="delta-note">${esc(c.deltaNote)}</span></div>
-          <div class="kpi-foot">${esc(c.foot)}</div>
+          ${sparkline(c)}<div class="kpi-foot">${esc(c.foot)}</div>
         </article>`;
       }
 
@@ -1969,10 +2031,15 @@
         const attClass = st.cls === "good" ? "accent" : st.cls === "warn" ? "warn" : "bad";
         const pp = t.attainment - 100;
         const coverage = t.sales > 0 ? t.pipeline / t.sales : 0;
+        const history = historyForScope();
+        const comparison = key => {
+          const change = (t[key] / history.at(-2)[key] - 1) * 100;
+          return { delta: fmtSignedPct(change), deltaClass: change >= 0 ? "good" : "bad", deltaNote: "vs " + MONTHS[monthIndex() - 1] };
+        };
         const cards = [
           {
-            label: "Booked sales value", value: fmtMoney(t.sales),
-            delta: "+6.4%", deltaClass: "good", deltaNote: "vs previous period",
+            label: "Booked sales", value: fmtMoney(t.sales),
+            ...comparison("sales"),
             foot: `Plan ${fmtMoney(t.plan)}`, status: st.cls
           },
           {
@@ -1982,21 +2049,24 @@
           },
           {
             label: "New clients", value: fmtInt(t.clients),
-            delta: "+8.7%", deltaClass: "good", deltaNote: "vs previous period",
-            foot: "Branch network acquisition", status: "good"
+            ...comparison("clients"),
+            foot: "Clients acquired MTD", status: "good"
           },
           {
             label: "Active pipeline", value: fmtMoney(t.pipeline),
-            delta: "+12.4%", deltaClass: "good", deltaNote: "vs previous period",
+            ...comparison("pipeline"),
             foot: `${coverage.toFixed(1)}× booked sales coverage`, status: "info"
           },
           {
             label: "Month-end forecast", value: fmtMoney(t.forecast),
-            delta: "+7.5%", deltaClass: "good", deltaNote: "vs previous period",
-            foot: `Plan ${fmtMoney(t.plan)}`, status: t.forecast >= t.plan ? "good" : "warn"
+            ...comparison("forecast"),
+            foot: "13.7% pipeline conversion", status: t.forecast >= t.plan ? "good" : "warn"
           }
         ];
-        host.innerHTML = cards.map(kpiHTML).join("");
+        const keys = ["sales", "attainment", "clients", "pipeline", "forecast"];
+        host.innerHTML = cards.map((card, i) => kpiHTML({
+          ...card, series: history.map(row => row[keys[i]]), key: keys[i]
+        })).join("");
       }
 
       function renderMix(t) {
@@ -2008,15 +2078,15 @@
           const share = (t.mix[p.key] / totalRaw) * 100;
           const from = start;
           start += share;
-          return `${p.color} ${from.toFixed(2)}% ${start.toFixed(2)}%`;
+          return `${p.color} ${from}% ${start - .55}%, var(--panel) ${start - .55}% ${start}%`;
         }).join(", ");
         const sub = $("#mixSub");
-        if (sub) sub.textContent = `Booked sales value by product group · ${PERIOD[state.period].label}`;
+        if (sub) sub.textContent = `Booked sales by product · ${PERIOD[state.period].label}`;
         const items = PRODUCTS.map(p => {
           const share = (t.mix[p.key] / totalRaw) * 100;
           return `<div class="mix-item">
             <i style="background:${p.color}"></i>
-            <span class="mix-name">${esc(p.name)}<small>${fmtMoney(t.mixAmount[p.key])}</small></span>
+            <span class="mix-name">${esc(p.name)}<small>${fmtMoney(t.mix[p.key])}</small></span>
             <b>${fmtPct(share)}</b>
           </div>`;
         }).join("");
@@ -2051,18 +2121,20 @@
           sortTh("name", "Branch", "", sort),
           sortTh("region", "Region", "", sort),
           sortTh("value", "Booked value", "num", sort),
-          sortTh("target", "Target attainment", "num", sort),
+          sortTh("gap", "Vs plan", "num", sort),
+          sortTh("target", "Attainment", "num", sort),
           sortTh("clients", "New clients", "num", sort),
           `<th scope="col">Status</th>`
         ].join("");
         const rows = scope.map(b => {
           const st = attainmentStatus(b.target);
-          const value = b.value * t.pf * t.cf;
-          const clients = Math.round(b.clients * t.pf);
+          const value = b.value;
+          const clients = b.clients;
           return `<tr>
             <td><div class="branch-cell"><span class="rank">${String(valueRank.get(b.name)).padStart(2, "0")}</span><div class="cell-main"><strong>${esc(b.name)}</strong><span class="cell-sub">${esc(b.area)}</span></div></div></td>
             <td>${esc(b.region)}</td>
             <td class="num"><b>${fmtMoney(value)}</b></td>
+            <td class="num variance ${b.gap >= 0 ? "good" : "bad"}">${fmtMoneySigned(b.gap, 2)}</td>
             <td class="num">${attCell(b.target)}</td>
             <td class="num">${fmtInt(clients)}</td>
             <td><span class="pill ${st.cls}">${st.label}</span></td>
@@ -2073,6 +2145,7 @@
           <td>Total in scope<span class="cell-sub">${t.scope.length} branch${t.scope.length === 1 ? "" : "es"}</span></td>
           <td>${esc(REGION_LABEL[state.region])}</td>
           <td class="num">${fmtMoney(t.sales)}</td>
+          <td class="num">${fmtMoneySigned(t.sales - t.plan, 2)}</td>
           <td class="num">${attCell(t.attainment)}</td>
           <td class="num">${fmtInt(t.clients)}</td>
           <td><span class="pill ${totalSt.cls}">${totalSt.label}</span></td>
@@ -2081,7 +2154,7 @@
       }
 
       function advisorTableHTML() {
-        const list = [...ADVISORS].sort((a, b) => b.mtd - a.mtd);
+        const list = [...ADVISORS].sort((a, b) => advisorStats(b).mtd - advisorStats(a).mtd);
         const rows = list.map((a, i) => {
           const s = advisorStats(a);
           const st = attainmentStatus(s.attainment);
@@ -2118,7 +2191,7 @@
           <div class="insight-kicker">${esc(it.kicker)}</div>
           <strong class="insight-title">${esc(it.title)}</strong>
           <p>${esc(it.detail)}</p>
-          ${it.action ? `<div class="insight-action">${esc(it.action)}<span aria-hidden="true">→</span></div>` : ""}
+          ${it.action ? `<div class="insight-action">${esc(it.action)}</div>` : ""}
         </article>`).join("");
       }
 
@@ -2149,9 +2222,9 @@
             action: `Share best practice with the ${low.label} region team.`
           });
         } else {
-          const products = PRODUCTS.map(p => ({ ...p, raw: t.mix[p.key], amount: t.mixAmount[p.key] })).sort((a, b) => b.raw - a.raw);
+          const products = PRODUCTS.map(p => ({ ...p, raw: t.mix[p.key], amount: t.mix[p.key] })).sort((a, b) => b.raw - a.raw);
           const top = products[0];
-          const share = t.raw > 0 ? (top.raw / t.raw) * 100 : 0;
+          const share = t.sales > 0 ? (top.raw / t.sales) * 100 : 0;
           const plural = top.key !== "insurance";
           list.push({
             tone: "info", kicker: "Product mix", title: `${top.name} ${plural ? "anchor" : "anchors"} the product mix`,
@@ -2180,8 +2253,8 @@
       function pipelineInsights(t, rows) {
         const list = [];
         list.push({
-          tone: "info", kicker: "Conversion velocity", title: "Funnel conversion is healthy",
-          detail: "54% of inbound pipeline value passes risk approval and 37% converts to booked sales.",
+          tone: "info", kicker: "Conversion velocity", title: "Inbound to booked sales",
+          detail: `54.3% of inbound value passes risk approval and ${fmtPct(t.sales / t.pipeline * 100)} converts to booked sales.`,
           action: `Clear the risk-approval queue to protect ${fmtMoney(t.pipeline * .543)} of approved capacity.`
         });
         const high = rows.filter(r => r.priority === "High");
@@ -2241,18 +2314,17 @@
       /* ------------------------------------------------------------- view renderers */
       function renderOverview() {
         const t = networkTotals();
-        const p = PERIOD[state.period];
+        $("#subtitle").textContent = `${fmtMoney(Math.abs(t.sales - t.plan), 2)} ${t.sales >= t.plan ? "above" : "below"} monthly plan · ${t.scope.length - t.below.length} of ${t.scope.length} branches on target`
+          + (t.below.length ? ` · Largest shortfall at ${t.below[0].name} (${fmtCompact(-t.below[0].gap)})` : "");
         const count = PERIOD_MONTH_COUNT[state.period];
-        const trendSub = $("#trendSub");
-        if (trendSub) trendSub.textContent = `Monthly booked sales · EUR millions · ${p.label}`;
         const chip = $("#trendChip");
         if (chip) chip.textContent = `${MONTHS[0]} – ${MONTHS[count - 1]} 2026`;
-        drawTrend(t);
+        drawTrend();
         renderMix(t);
         const sub = $("#branchSubOverview");
-        if (sub) sub.textContent = `Leading branches by booked value and plan attainment · ${t.scope.length} branches in scope`;
+        if (sub) sub.textContent = `${t.scope.length} branches · Sorted by ${sortLabel(state.sortKey)} · Rank by sales`;
         const branchChip = $("#branchChipOverview");
-        if (branchChip) branchChip.textContent = `${p.label} · ${REGION_LABEL[state.region]}`;
+        branchChip.textContent = state.sortKey === "gap" && state.sortDir === "asc" ? "Highest sales first" : "Largest gaps first";
         $("#branchTableOverview").innerHTML = branchTableHTML();
         $("#actionsOverview").innerHTML = insightsHTML(networkInsights(t));
       }
@@ -2261,21 +2333,22 @@
         const host = $("#funnel");
         if (!host) return;
         const stages = [
-          { name: "Inbound enquiries", note: "Top of funnel", cases: 14280, amountShare: 1, share: 1 },
-          { name: "Qualified opportunities", note: "Needs identified", cases: 8640, amountShare: .72, share: .68 },
-          { name: "Risk approved", note: "Credit decision passed", cases: 5450, amountShare: .543, share: .54 },
-          { name: "Booked & disbursed", note: "Sales in period", cases: 3840, amountShare: .377, share: .37 }
+          { name: "Inbound enquiries", note: "Top of funnel", cases: 14280, amountShare: 1 },
+          { name: "Qualified opportunities", note: "Needs identified", cases: 8640, amountShare: .72 },
+          { name: "Risk approved", note: "Credit decision passed", cases: 5450, amountShare: .543 },
+          { name: "Booked & disbursed", note: "Sales in period", cases: 3840, amountShare: t.sales / t.pipeline }
         ];
-        const scale = t.ratio * t.pf * t.cf;
+        const scale = t.sales / TOTAL_RAW;
         host.innerHTML = stages.map(s => {
           const cases = Math.round(s.cases * scale);
+          const share = cases / Math.round(stages[0].cases * scale);
           const amount = t.pipeline * s.amountShare;
           return `<div class="funnel-row">
             <div class="funnel-label">
-              <div><div class="funnel-name">${esc(s.name)} <span class="funnel-share">${Math.round(s.share * 100)}%</span></div><small>${esc(s.note)}</small></div>
+              <div><div class="funnel-name">${esc(s.name)} <span class="funnel-share">${Math.round(share * 100)}%</span></div><small>${esc(s.note)}</small></div>
               <div class="funnel-nums"><b>${fmtInt(cases)} cases</b><small>${fmtMoney(amount)}</small></div>
             </div>
-            <div class="funnel-track"><i style="width:${(s.share * 100).toFixed(0)}%"></i></div>
+            <div class="funnel-track"><i style="width:${(share * 100).toFixed(0)}%"></i></div>
           </div>`;
         }).join("");
       }
@@ -2305,7 +2378,7 @@
           <div class="pace-stats">
             <div class="pace-stat"><span>Sales vs plan</span><b class="${gap >= 0 ? "good" : "bad"}">${fmtMoneySigned(gap)}</b><small>${gap >= 0 ? "ahead of target" : "behind target"}</small></div>
             <div class="pace-stat"><span>Required daily run-rate</span><b>${shortfall > 0 ? fmtMoney(reqDaily, 2) : "EUR 0.00M"}</b><small>${shortfall > 0 ? `over ${remaining} remaining days` : "plan already covered"}</small></div>
-            <div class="pace-stat"><span>Month-end forecast</span><b>${fmtMoney(t.forecast)}</b><small>+7.5% vs previous period</small></div>
+            <div class="pace-stat"><span>Month-end forecast</span><b>${fmtMoney(t.forecast)}</b><small>sales + 13.7% of pipeline</small></div>
           </div>`;
       }
 
@@ -2318,7 +2391,7 @@
         renderPacing(t);
         const rows = WATCHLIST.filter(r => state.region === "all" || r.region === "all" || r.region === state.region);
         const watchSub = $("#watchSub");
-        if (watchSub) watchSub.textContent = `Operational signals requiring a manager decision · ${rows.length} signal${rows.length === 1 ? "" : "s"} in scope`;
+        if (watchSub) watchSub.textContent = `Example watchlist · all channels · ${rows.length} signal${rows.length === 1 ? "" : "s"} in scope`;
         const chip = $("#watchChip");
         if (chip) chip.textContent = `${p.label} · ${REGION_LABEL[state.region]}`;
         $("#watchlist").innerHTML = watchTableHTML(rows);
@@ -2450,11 +2523,11 @@
           </header>
           <div class="brief-rule" aria-hidden="true"></div>
           <div class="brief-strip">
-            <strong>Network (top KPIs)</strong>
+            <strong>${REGION_LABEL[state.region]} · ${CHANNEL[state.channel].label}</strong>
             <span>Sales in period <b>${fmtMoney(t.sales)}</b></span>
-            <span>Loan volume <b>${fmtMoney(t.mixAmount.loans)}</b></span>
+            <span>Loan volume <b>${fmtMoney(t.mix.loans)}</b></span>
             <span>Clients acquired <b>${fmtInt(t.clients)}</b></span>
-            <span>Campaign ROI <b>3.4×</b></span>
+            <span>Attainment <b>${fmtPct(t.attainment)}</b></span>
           </div>
           <div class="brief-kpis">${tiles.map(tile => `<div class="brief-tile"><span>${esc(tile.label)}</span><b class="${tile.cls || ""}">${esc(tile.value)}</b></div>`).join("")}</div>
           <div class="brief-chart">
@@ -2488,6 +2561,8 @@
       /* ------------------------------------------------------------------ app */
       function renderAll() {
         const meta = VIEW_META[state.view];
+        $("#snapshot").textContent = `As of 12 ${PERIOD[state.period].month} 2026 · Demo`;
+        for (const id of ["region", "channel"]) $("#" + id).parentElement.hidden = state.view === "results";
         $("#title").textContent = meta.title;
         $("#subtitle").textContent = meta.subtitle;
         document.body.dataset.view = state.view;
@@ -2509,7 +2584,7 @@
         });
         const networkViews = ["overview", "pipeline", "branches"];
         $("#kpis").hidden = !networkViews.includes(state.view);
-        $("#resetFilters").disabled = state.period === "aug" && state.region === "all" && state.channel === "all";
+        $("#resetFilters").disabled = state.period === "aug" && state.region === "all" && state.channel === "all" && state.sortKey === "value" && state.sortDir === "desc";
         if (networkViews.includes(state.view)) renderNetworkKpis();
         if (state.view === "overview") renderOverview();
         else if (state.view === "pipeline") renderPipeline();
@@ -2519,8 +2594,7 @@
       }
 
       function redrawActiveCharts() {
-        const t = networkTotals();
-        if (state.view === "overview") drawTrend(t);
+        if (state.view === "overview") drawTrend();
         else if (state.view === "branches") drawRegion();
         else if (state.view === "results") drawResultChart(advisorById(state.advisor));
         else if (state.view === "brief") drawBriefChart(advisorById(state.advisor));
@@ -2547,12 +2621,12 @@
         const t = networkTotals();
         const rows = [];
         if (state.view === "overview" || state.view === "branches") {
-          rows.push(["Branch", "Area", "Region", "Booked value (EUR M)", "Target attainment (%)", "New clients", "Status"]);
+          rows.push(["Branch", "Area", "Region", "Booked value (EUR M)", "Vs plan (EUR M)", "Target attainment (%)", "New clients", "Status"]);
           sortedScopedBranches().forEach(b => {
             const st = attainmentStatus(b.target);
-            rows.push([b.name, b.area, b.region, (b.value * t.pf * t.cf).toFixed(1), b.target.toFixed(1), Math.round(b.clients * t.pf), st.label]);
+            rows.push([b.name, b.area, b.region, b.value.toFixed(3), b.gap.toFixed(3), b.target.toFixed(1), b.clients, st.label]);
           });
-          rows.push(["Total in scope", "", REGION_LABEL[state.region], t.sales.toFixed(1), t.attainment.toFixed(1), t.clients, attainmentStatus(t.attainment).label]);
+          rows.push(["Total in scope", "", REGION_LABEL[state.region], t.sales.toFixed(3), (t.sales - t.plan).toFixed(3), t.attainment.toFixed(1), t.clients, attainmentStatus(t.attainment).label]);
         } else if (state.view === "pipeline") {
           rows.push(["Signal", "Detail", "Owner", "Impact (EUR M)", "Next action", "Priority"]);
           WATCHLIST.filter(r => state.region === "all" || r.region === "all" || r.region === state.region).forEach(r => {
@@ -2560,7 +2634,7 @@
           });
         } else if (state.view === "results") {
           rows.push(["Advisor", "Role", "Branch", "Month to date (EUR M)", "Plan (EUR M)", "Attainment (%)", "Status"]);
-          [...ADVISORS].sort((a, b) => b.mtd - a.mtd).forEach(a => {
+          [...ADVISORS].sort((a, b) => advisorStats(b).mtd - advisorStats(a).mtd).forEach(a => {
             const s = advisorStats(a);
             rows.push([a.name, a.role, a.branch, s.mtd.toFixed(2), s.plan.toFixed(2), s.attainment.toFixed(1), attainmentStatus(s.attainment).label]);
           });
@@ -2605,10 +2679,19 @@
         el.addEventListener("change", () => { state[id] = el.value; renderAll(); });
       });
 
+      $("#branchChipOverview").addEventListener("click", () => {
+        const byGap = state.sortKey === "gap" && state.sortDir === "asc";
+        state.sortKey = byGap ? "value" : "gap";
+        state.sortDir = byGap ? "desc" : "asc";
+        renderAll();
+      });
+
       $("#resetFilters").addEventListener("click", () => {
         state.period = "aug";
         state.region = "all";
         state.channel = "all";
+        state.sortKey = "value";
+        state.sortDir = "desc";
         renderAll();
         showToast("Filters reset to the August 2026 network view");
       });
@@ -2658,7 +2741,7 @@
         btn.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
         btn.title = dark ? "Switch to light mode" : "Switch to dark mode";
         const meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.setAttribute("content", dark ? "#0b141c" : "#0f2530");
+        if (meta) meta.setAttribute("content", dark ? "#0b141c" : "#10213a");
       }
 
       $("#printTop").addEventListener("click", () => window.print());
@@ -2670,7 +2753,10 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `sales-network-mis-${state.view}-${state.period}.csv`;
+        const scope = {
+          results: "advisors", brief: state.advisor, pipeline: state.region + "-watchlist"
+        }[state.view] || state.region + "-" + state.channel;
+        a.download = `sales-network-mis-${state.view}-${state.period}-${scope}.csv`;
         document.body.appendChild(a);
         a.click();
         a.remove();
