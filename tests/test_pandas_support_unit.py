@@ -62,6 +62,61 @@ def test_sql_literal_normalizes_numpy_and_pandas_scalars(
     assert _sql_literal(value) == expected
 
 
+def _pyarrow() -> Any:
+    return pytest.importorskip("pyarrow")
+
+
+def test_sql_literal_normalizes_pyarrow_scalars() -> None:
+    pa = _pyarrow()
+    cases = [
+        (pa.scalar(7), "7"),
+        (pa.scalar(None, type=pa.int64()), "NULL"),
+        (pa.scalar(Decimal("1.25"), type=pa.decimal128(5, 2)), "1.25"),
+        (pa.scalar(datetime.date(2024, 1, 2), type=pa.date32()), "'2024-01-02'"),
+        (
+            pa.scalar(datetime.datetime(2024, 1, 2, 3, 4, 5), type=pa.timestamp("us")),
+            "'2024-01-02 03:04:05'",
+        ),
+        (pa.scalar(b"ab", type=pa.binary()), "x'6162'"),
+        (pa.scalar(True), "TRUE"),
+        (pa.scalar("abc"), "'abc'"),
+    ]
+    for value, expected in cases:
+        assert _sql_literal(value) == expected
+
+
+def test_bulk_renderer_and_inference_normalize_pyarrow_values() -> None:
+    pa = _pyarrow()
+    columns = _bulk.explicit_columns(
+        [("id", "BIGINT"), ("flag", "BOOLEAN"), ("name", "VARCHAR(10)")]
+    )
+    options = _bulk.build_options("|", "\\", None, ".")
+    renderer = _bulk.RowRenderer(columns, options)
+
+    rendered = renderer.render(
+        [
+            (pa.scalar(5), pa.scalar(True), pa.scalar("abc")),
+            (
+                pa.scalar(None, type=pa.int64()),
+                pa.scalar(None, type=pa.bool_()),
+                pa.scalar(None, type=pa.string()),
+            ),
+        ]
+    )
+
+    assert rendered == b"5|1|abc\n\\N|\\N|\\N\n"
+
+    inferred = _bulk.infer_columns(
+        [
+            {"id": pa.scalar(1), "ts": pa.scalar(datetime.date(2024, 1, 2), type=pa.date32())},
+        ],
+        None,
+    )
+    by_name = {column.sql_name: column.ctype for column in inferred}
+    assert by_name["id"].kind == "int"
+    assert by_name["ts"].kind == "date"
+
+
 def test_bulk_inference_understands_numpy_and_pandas_values() -> None:
     rows = [
         {"id": np.int64(1), "amount": np.float32(1.5), "ts": pd.Timestamp("2024-01-01")},
@@ -387,7 +442,7 @@ def test_load_dataframe_rejects_oversized_text() -> None:
 
 
 def test_load_dataframe_pyarrow_dtype_backend() -> None:
-    pytest.importorskip("pyarrow")
+    _pyarrow()
     connection = _FakeConnection()
     frame = pd.DataFrame(
         {
@@ -405,6 +460,133 @@ def test_load_dataframe_pyarrow_dtype_backend() -> None:
         ("text", "VARCHAR(3)"),
         ("ts", "TIMESTAMP"),
     ]
+
+
+def test_load_dataframe_maps_pyarrow_dtypes() -> None:
+    pa = _pyarrow()
+    connection = _FakeConnection()
+    frame = pd.DataFrame(
+        {
+            "i8": pd.array([1], dtype=pd.ArrowDtype(pa.int8())),
+            "u64": pd.array([1], dtype=pd.ArrowDtype(pa.uint64())),
+            "f16": pd.array([1.5], dtype=pd.ArrowDtype(pa.float16())),
+            "f32": pd.array([1.5], dtype=pd.ArrowDtype(pa.float32())),
+            "dec": pd.array(
+                [Decimal("1.250")],
+                dtype=pd.ArrowDtype(pa.decimal128(18, 3)),
+            ),
+            "date": pd.array(
+                [datetime.date(2024, 1, 2)],
+                dtype=pd.ArrowDtype(pa.date32()),
+            ),
+            "time": pd.array(
+                [datetime.time(12, 34)],
+                dtype=pd.ArrowDtype(pa.time64("us")),
+            ),
+            "ts": pd.array(
+                [pd.Timestamp("2024-01-02 03:04:05")],
+                dtype=pd.ArrowDtype(pa.timestamp("us")),
+            ),
+            "text": pd.array(
+                ["żółw"],
+                dtype=pd.ArrowDtype(pa.string()),
+            ),
+            "dict_text": pd.array(
+                ["a"],
+                dtype=pd.ArrowDtype(
+                    pa.dictionary(pa.int32(), pa.string())
+                ),
+            ),
+            "null": pd.array(
+                [None],
+                dtype=pd.ArrowDtype(pa.null()),
+            ),
+        }
+    )
+
+    load_dataframe_sync(connection, frame, "DEMO")
+
+    assert connection.kwargs is not None
+    assert connection.kwargs["columns"] == [
+        ("i8", "BYTEINT"),
+        ("u64", "NUMERIC(20,0)"),
+        ("f16", "REAL"),
+        ("f32", "REAL"),
+        ("dec", "NUMERIC(18,3)"),
+        ("date", "DATE"),
+        ("time", "TIME"),
+        ("ts", "TIMESTAMP"),
+        ("text", "NVARCHAR(4)"),
+        ("dict_text", "VARCHAR(1)"),
+        ("null", "VARCHAR(255)"),
+    ]
+
+
+def test_load_dataframe_rejects_unsupported_pyarrow_dtypes() -> None:
+    pa = _pyarrow()
+    connection = _FakeConnection()
+    cases = [
+        (
+            pd.DataFrame(
+                {
+                    "ts": pd.array(
+                        [pd.Timestamp("2024-01-01", tz="UTC")],
+                        dtype=pd.ArrowDtype(
+                            pa.timestamp("us", tz="UTC")
+                        ),
+                    )
+                }
+            ),
+            "timezone-aware",
+        ),
+        (
+            pd.DataFrame(
+                {
+                    "bin": pd.array(
+                        [b"ab"],
+                        dtype=pd.ArrowDtype(pa.binary()),
+                    )
+                }
+            ),
+            "binary",
+        ),
+        (
+            pd.DataFrame(
+                {
+                    "dur": pd.array(
+                        [pd.Timedelta("1 day")],
+                        dtype=pd.ArrowDtype(pa.duration("us")),
+                    )
+                }
+            ),
+            "duration",
+        ),
+        (
+            pd.DataFrame(
+                {
+                    "lst": pd.array(
+                        [[1, 2]],
+                        dtype=pd.ArrowDtype(pa.list_(pa.int64())),
+                    )
+                }
+            ),
+            "unsupported PyArrow dtype",
+        ),
+        (
+            pd.DataFrame(
+                {
+                    "dec": pd.array(
+                        [Decimal("1")],
+                        dtype=pd.ArrowDtype(pa.decimal256(40, 2)),
+                    )
+                }
+            ),
+            "38 digits",
+        ),
+    ]
+    for frame, message in cases:
+        with pytest.raises(DataError, match=message):
+            load_dataframe_sync(connection, frame, "DEMO")
 
 
 def test_load_dataframe_sync_rejects_unknown_or_duplicate_columns() -> None:
@@ -499,7 +681,7 @@ def test_importing_driver_does_not_import_pandas_or_numpy() -> None:
     code = (
         "import sys, nzpy_extended; "
         "print(any(name in sys.modules for name in "
-        "('pandas', 'numpy', 'sqlalchemy')))"
+        "('pandas', 'numpy', 'pyarrow', 'sqlalchemy')))"
     )
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)

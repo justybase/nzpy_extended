@@ -181,7 +181,8 @@ See the [ORM guide](docs/sqlalchemy_orm.md),
 
 ### Pandas
 
-Install the optional pandas support along with SQLAlchemy:
+Install the optional pandas support (including PyArrow for
+`dtype_backend="pyarrow"`) along with SQLAlchemy:
 
 ```shell
 pip install "nzpy_extended[pandas,sqlalchemy]"
@@ -248,7 +249,7 @@ validation, streaming behavior, and error handling.
 | [SQLAlchemy ORM](docs/sqlalchemy_orm.md) | Declarative models, sequences, relationships, and reflected mappings |
 | [SQLAlchemy asyncio](docs/sqlalchemy_async.md) | Native async engine, `AsyncSession`, reflection, pooling, and limitations |
 | [SQLAlchemy Alembic](docs/sqlalchemy_alembic.md) | Migrations, autogenerate, DDL restrictions, and limitations |
-| [Pandas and NumPy](docs/pandas.md) | `read_sql`, `to_sql`, DataFrame bulk loading, streaming, and type handling |
+| [Pandas, NumPy and PyArrow](docs/pandas.md) | `read_sql`, `to_sql`, DataFrame bulk loading, PyArrow dtypes, streaming, and type handling |
 | [Migrating from pyodbc](docs/pyodbc_migration.md) | Drop-in migration guide: type mapping, connection strings, transactions, and known ODBC defects |
 | [Large-read benchmark](docs/large_read_benchmark.md) | pyodbc vs native vs pure Python on a 400 000-row read: appliance-vs-client split, CPU, memory, width and thread scaling |
 | [PEP 249 compliance](docs/pep249_compliance.md) | Supported behavior and known deviations |

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import datetime
 import math
+import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
@@ -137,6 +138,135 @@ def _dtype_tz(dtype: Any) -> Any:
     return None
 
 
+def _arrow_text_plan(series: Any, name: str) -> str | _TextStats:
+    values = [_normalized_value(value) for value in series]
+    non_null = [value for value in values if value is not None]
+    if not non_null:
+        return "VARCHAR(255)"
+    if not all(isinstance(value, str) for value in non_null):
+        raise DataError(
+            f"column {name!r} has a PyArrow string dtype but contains "
+            "non-string values"
+        )
+    return _scan_text(cast("list[str]", non_null))
+
+
+def _arrow_type_plan(
+    pa_type: Any, series: Any, name: str
+) -> str | _TextStats:
+    pa_module = sys.modules.get("pyarrow")
+    types = getattr(pa_module, "types", None)
+    if types is None:
+        raise DataError(
+            f"column {name!r} uses a pandas PyArrow dtype but pyarrow is not loaded"
+        )
+
+    def is_(predicate: str) -> bool:
+        fn = getattr(types, predicate, None)
+        if not callable(fn):
+            return False
+        try:
+            return bool(fn(pa_type))
+        except (TypeError, ValueError):
+            return False
+
+    def bit_width(default: int) -> int:
+        value = getattr(pa_type, "bit_width", default)
+        return int(value) if isinstance(value, int) else default
+
+    if is_("is_dictionary"):
+        value_type = getattr(pa_type, "value_type", None)
+        if value_type is None:
+            raise DataError(
+                f"column {name!r} has a PyArrow dictionary dtype without a "
+                "value type"
+            )
+        return _arrow_type_plan(value_type, series, name)
+    if is_("is_integer"):
+        width = bit_width(64)
+        if is_("is_unsigned_integer"):
+            return {
+                8: "SMALLINT",
+                16: "INTEGER",
+                32: "BIGINT",
+                64: "NUMERIC(20,0)",
+            }.get(width, "NUMERIC(20,0)")
+        return {
+            8: "BYTEINT",
+            16: "SMALLINT",
+            32: "INTEGER",
+            64: "BIGINT",
+        }.get(width, "BIGINT")
+    if is_("is_floating"):
+        return "REAL" if bit_width(64) <= 32 else "DOUBLE PRECISION"
+    if is_("is_boolean"):
+        return "BOOLEAN"
+    if is_("is_date"):
+        return "DATE"
+    if is_("is_timestamp"):
+        if getattr(pa_type, "tz", None) is not None:
+            raise DataError(
+                f"column {name!r} is timezone-aware; Netezza TIMESTAMP is "
+                "naive. Convert the column to UTC and drop tzinfo first"
+            )
+        return "TIMESTAMP"
+    if is_("is_time"):
+        return "TIME"
+    if is_("is_decimal"):
+        precision = getattr(pa_type, "precision", None)
+        scale = getattr(pa_type, "scale", None)
+        if not isinstance(precision, int) or not isinstance(scale, int):
+            raise DataError(
+                f"column {name!r} has a PyArrow decimal dtype without "
+                "precision/scale"
+            )
+        if precision < 1 or precision > 38:
+            raise DataError(
+                f"column {name!r} PyArrow decimal precision {precision} "
+                "exceeds the Netezza NUMERIC maximum of 38 digits"
+            )
+        if scale < 0 or scale > precision:
+            raise DataError(
+                f"column {name!r} PyArrow decimal scale {scale} is not "
+                f"supported in NUMERIC({precision},{scale})"
+            )
+        return f"NUMERIC({precision},{scale})"
+    if any(
+        is_(predicate)
+        for predicate in (
+            "is_string",
+            "is_large_string",
+            "is_string_view",
+            "is_unicode",
+        )
+    ):
+        return _arrow_text_plan(series, name)
+    if any(
+        is_(predicate)
+        for predicate in (
+            "is_binary",
+            "is_large_binary",
+            "is_binary_view",
+            "is_fixed_size_binary",
+        )
+    ):
+        raise DataError(
+            f"column {name!r} has a PyArrow binary dtype; load_dataframe() "
+            "does not store binary values; encode them as text or hex first"
+        )
+    if is_("is_duration"):
+        raise DataError(
+            f"column {name!r} has a PyArrow duration dtype; convert it to "
+            "seconds/integers or pass an explicit dtype"
+        )
+    if is_("is_null"):
+        return "VARCHAR(255)"
+    raise DataError(
+        f"column {name!r} has an unsupported PyArrow dtype {pa_type!r}; "
+        "only scalar and dictionary types are supported"
+    )
+
+
 def _scan_text(values: Sequence[str]) -> _TextStats:
     max_chars = max(len(value) for value in values)
     max_latin9 = 0
@@ -206,6 +336,9 @@ def _finalize_text_type(
 
 def _infer_series_plan(series: Any, name: str) -> str | _TextStats:
     dtype = getattr(series, "dtype", None)
+    pa_type = getattr(dtype, "pyarrow_dtype", None)
+    if pa_type is not None:
+        return _arrow_type_plan(pa_type, series, name)
     kind = getattr(dtype, "kind", None)
     itemsize = getattr(dtype, "itemsize", None)
     width = int(itemsize) if isinstance(itemsize, int) else 8

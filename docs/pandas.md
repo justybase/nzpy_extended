@@ -2,18 +2,19 @@
 
 Pandas works with `nzpy_extended` through the SQLAlchemy dialect
 (`netezza+nzpy_extended://`) and through the driver's external-table bulk
-loader.  Neither pandas nor numpy is a required dependency; install the
-optional extra when needed:
+loader.  Pandas, numpy and PyArrow are optional dependencies; the `pandas`
+extra installs pandas and PyArrow (used by pandas' `dtype_backend="pyarrow"`
+extension dtypes):
 
 ```shell
 pip install "nzpy_extended[pandas,sqlalchemy]"
 ```
 
-The driver never imports pandas or numpy itself.  It recognizes numpy scalar
-types and pandas missing markers (`NA`, `NaT`) by type metadata, converting
-them to plain Python values or SQL `NULL` before rendering literals or
-external-table rows.  Missing floats in `load_dataframe()` are also sent as
-`NULL`, matching pandas semantics.
+The driver never imports pandas, numpy or PyArrow itself.  It recognizes numpy
+and PyArrow scalar types and pandas missing markers (`NA`, `NaT`) by type
+metadata, converting them to plain Python values or SQL `NULL` before
+rendering literals or external-table rows.  Missing floats in `load_dataframe()`
+are also sent as `NULL`, matching pandas semantics.
 
 ## Reading with `pandas.read_sql`
 
@@ -57,6 +58,12 @@ The synchronous and native asyncio dialects both support server-side cursors.
 The async engine requires `run_sync` for pandas because pandas itself is
 synchronous; for fully async pipelines use the asyncio connection API or
 `load_dataframe()` with an async connection.
+
+Pandas' PyArrow dtype backend works for reads as well:
+
+```python
+frame = pd.read_sql_query(query, engine, dtype_backend="pyarrow")
+```
 
 ## Writing with `DataFrame.to_sql`
 
@@ -169,6 +176,16 @@ nzpy.load_dataframe(
 | `datetime64` (naive) | `TIMESTAMP` |
 | string/object columns | `VARCHAR(n)` or `NVARCHAR(n)` based on values and encoding |
 | object columns with dates/decimals/numbers | corresponding `DATE`/`TIMESTAMP`/`NUMERIC`/integer type |
+| `int*`/`uint*` `[pyarrow]` | same integer mapping as numpy dtypes |
+| `float`/`halffloat`/`double` `[pyarrow]` | `REAL`, `DOUBLE PRECISION` |
+| `bool` `[pyarrow]` | `BOOLEAN` |
+| `decimal128(p,s)`/`decimal256(p,s)` | `NUMERIC(p,s)` (from the Arrow dtype; maximum 38 digits) |
+| `date32`/`date64` `[pyarrow]` | `DATE` |
+| `time32`/`time64` `[pyarrow]` | `TIME` |
+| `timestamp` `[pyarrow]` (naive) | `TIMESTAMP`; timezone-aware is rejected |
+| `dictionary<..., T>` `[pyarrow]` | inferred from the dictionary value type `T` |
+| `string`/`large_string` `[pyarrow]` | `VARCHAR(n)` or `NVARCHAR(n)` from values/encoding |
+| `null` `[pyarrow]` | `VARCHAR(255)` |
 
 For string/object columns, the helper scans the non-null values to choose a
 length and charset: latin-9-compatible text uses `VARCHAR(n)` (byte length) and
@@ -194,6 +211,23 @@ DataFrames create the table from their dtypes when missing and load zero rows.
 
 `load_dataframe()` is also available as `nzpy_extended.load_dataframe` for the
 async API and `nzpy_extended.sync.load_dataframe` for the sync API.
+
+### PyArrow-backed pandas columns
+
+DataFrames created with `dtype_backend="pyarrow"` (or individual
+`pd.ArrowDtype(...)` columns) work with `load_dataframe()`, `nzpy_extended.to_sql()`,
+`to_sql_method()`, and PyArrow scalars work in parameters and `load_data()`
+rows.  The driver reads the Arrow dtype metadata from pandas without importing
+PyArrow itself; it maps scalar and dictionary Arrow types as shown in the
+table above.  Arrow decimal precision/scale is taken from the Arrow dtype, not
+from the sampled values.
+
+`binary`, `duration`, nested types (`list`, `struct`, `map`, unions), and
+timezone-aware timestamps are rejected with `DataError` for automatic
+`load_dataframe()` schema creation; convert them to a supported text/numeric
+representation (or pass explicit columns only where the target can store the
+converted values) first.  Direct `pyarrow.Table` objects are not accepted; pass
+a pandas DataFrame.
 
 ## Type behavior
 
@@ -226,6 +260,9 @@ async API and `nzpy_extended.sync.load_dataframe` for the sync API.
 - Automatic `load_dataframe()` typing scans object/string columns to determine
   their length and encoding.  Supply explicit `(name, type)` columns to skip
   that scan.
+- PyArrow-backed binary, duration, nested, and timezone-aware columns are
+  rejected during automatic schema inference; direct `pyarrow.Table` input is
+  not supported.
 
 ## Benchmark
 
@@ -248,5 +285,6 @@ pytest tests/test_pandas_support_live.py -m smoke -v
 ```
 
 The live tests require `NZ_DEV_HOST`, `NZ_DEV_PORT`, `NZ_DEV_DATABASE`,
-`NZ_DEV_USER`, and `NZ_DEV_PASSWORD` and create/drop their own tables. The
-runnable example is in `examples/28_pandas_sqlalchemy/`.
+`NZ_DEV_USER`, and `NZ_DEV_PASSWORD` and create/drop their own tables; the
+PyArrow tests additionally require `pyarrow` (included in the `pandas` and
+`test` extras). The runnable example is in `examples/28_pandas_sqlalchemy/`.

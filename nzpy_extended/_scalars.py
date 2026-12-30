@@ -1,10 +1,11 @@
-"""Optional numpy/pandas scalar normalization without importing them.
+"""Optional numpy/pandas/PyArrow scalar normalization without importing them.
 
-Pandas and numpy are optional dependencies.  Values that originate from them
-still reach the driver through ``executemany`` or ``load_data`` (for example
-from ``DataFrame.to_dict(orient="records")``).  Detecting those values by
-their type module keeps the driver dependency-free while making sure numpy
-scalars become plain Python values and pandas missing markers become SQL NULL.
+Pandas, numpy and PyArrow are optional dependencies.  Values that originate
+from them still reach the driver through ``executemany`` or ``load_data`` (for
+example from ``DataFrame.to_dict(orient="records")``).  Detecting those values
+by their type module keeps the driver dependency-free while making sure numpy
+and PyArrow scalars become plain Python values and pandas/PyArrow missing
+markers become SQL NULL.
 """
 
 from __future__ import annotations
@@ -23,8 +24,27 @@ def _is_pandas_type(module: str) -> bool:
     return module == "pandas" or module.startswith("pandas.")
 
 
+def _is_pyarrow_type(module: str) -> bool:
+    return module == "pyarrow" or module.startswith("pyarrow.")
+
+
+def _pyarrow_is_valid(value: object) -> bool | None:
+    try:
+        valid = getattr(value, "is_valid", None)
+    except Exception:
+        return None
+    if callable(valid):
+        try:
+            valid = valid()
+        except Exception:
+            return None
+    if isinstance(valid, bool):
+        return valid
+    return None
+
+
 def is_missing_scalar(value: object) -> bool:
-    """Return True for ``None``, pandas ``NA``/``NaT`` and numpy ``NaT``."""
+    """Return True for SQL NULL markers from Python, pandas, numpy or PyArrow."""
     if value is None:
         return True
     cls = type(value)
@@ -32,6 +52,8 @@ def is_missing_scalar(value: object) -> bool:
     name = cls.__name__
     if _is_pandas_type(module) and name in _MISSING_TYPE_NAMES:
         return True
+    if _is_pyarrow_type(module):
+        return _pyarrow_is_valid(value) is False
     if _is_numpy_type(module) and name in ("datetime64", "timedelta64"):
         return str(value).strip() == "NaT"
     return False
@@ -74,11 +96,24 @@ def _coerce_numpy(value: object, name: str) -> object:
     return value
 
 
+def _coerce_pyarrow(value: object) -> object:
+    as_py = getattr(value, "as_py", None)
+    if not callable(as_py):
+        return value
+    try:
+        converted = as_py()
+    except (TypeError, ValueError, OverflowError):
+        return value
+    if converted is None:
+        return None
+    return converted
+
+
 def coerce_scalar(value: object) -> object:
-    """Normalize numpy/pandas scalars to Python values or ``None``.
+    """Normalize numpy/pandas/PyArrow scalars to Python values or ``None``.
 
     ``None`` is returned for missing markers.  Regular Python objects are
-    returned unchanged, including Naive ``datetime`` and ``Decimal`` values.
+    returned unchanged, including naive ``datetime`` and ``Decimal`` values.
     """
     if is_missing_scalar(value):
         return None
@@ -86,6 +121,8 @@ def coerce_scalar(value: object) -> object:
     module = cls.__module__
     if _is_numpy_type(module):
         return _coerce_numpy(value, cls.__name__)
+    if _is_pyarrow_type(module):
+        return _coerce_pyarrow(value)
     return value
 
 

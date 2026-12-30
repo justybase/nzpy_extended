@@ -4,6 +4,23 @@ All notable changes to `nzpy_extended` are documented in this file.
 
 ## [Unreleased]
 
+## 0.11.0 - 2026-12-30
+
+### Added
+
+- PyArrow support through pandas' Arrow dtype backend
+  (`dtype_backend="pyarrow"` / `pd.ArrowDtype`): `load_dataframe()` maps Arrow
+  integer, floating, boolean, decimal, date, time, naive timestamp, dictionary,
+  string and null dtypes (decimal precision/scale comes from the Arrow type,
+  not sampled values; timezone-aware, binary, duration, and nested types are
+  rejected with `DataError`).  `read_sql`, `to_sql`, `to_sql_method`, and
+  `load_dataframe()` round-trip Arrow-backed frames, and PyArrow scalars are
+  normalized in SQL literals and bulk rows.  The `pandas` extra now installs
+  `pyarrow>=14`; the driver still imports neither pandas, numpy, nor PyArrow.
+- Unit and live tests for Arrow scalar normalization, Arrow dtype inference and
+  rejection paths, and PyArrow-backed `read_sql`/`to_sql`/`load_dataframe`
+  round-trips.
+
 ## 0.10.0 - 2026-12-30
 
 ### Added

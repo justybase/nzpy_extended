@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import os
 import warnings
 from collections.abc import Iterator
@@ -321,6 +322,137 @@ def test_load_dataframe_sync_auto_types_unicode_and_existing_table(
         assert pd.Timestamp(row1["TS"]) == pd.Timestamp("2024-01-01 10:00:00")
     finally:
         _drop_table(engine, LOAD_TABLE)
+
+
+def test_load_dataframe_pyarrow_roundtrip(engine: Engine) -> None:
+    pa = pytest.importorskip("pyarrow")
+    _drop_table(engine, LOAD_TABLE)
+    frame = pd.DataFrame(
+        {
+            "id": pd.array([1, pd.NA], dtype=pd.ArrowDtype(pa.int64())),
+            "amount_value": pd.array(
+                [Decimal("12.50"), None],
+                dtype=pd.ArrowDtype(pa.decimal128(12, 2)),
+            ),
+            "flag": pd.array([True, None], dtype=pd.ArrowDtype(pa.bool_())),
+            "date_value": pd.array(
+                [datetime.date(2024, 1, 2), None],
+                dtype=pd.ArrowDtype(pa.date32()),
+            ),
+            "time_value": pd.array(
+                [datetime.time(12, 34, 56), None],
+                dtype=pd.ArrowDtype(pa.time64("us")),
+            ),
+            "ts": pd.array(
+                [pd.Timestamp("2024-01-02 03:04:05"), None],
+                dtype=pd.ArrowDtype(pa.timestamp("us")),
+            ),
+            "name": pd.array(
+                ["alpha", None], dtype=pd.ArrowDtype(pa.string())
+            ),
+            "unicode_name": pd.array(
+                ["żółw", None], dtype=pd.ArrowDtype(pa.string())
+            ),
+        }
+    )
+    connection = nzpy_sync.connect(
+        user=os.environ["NZ_DEV_USER"],
+        password=os.environ["NZ_DEV_PASSWORD"],
+        host=os.environ["NZ_DEV_HOST"],
+        port=int(os.environ["NZ_DEV_PORT"]),
+        database=os.environ["NZ_DEV_DATABASE"],
+    )
+    try:
+        assert nzpy_sync.load_dataframe(connection, frame, LOAD_TABLE) == 2
+    finally:
+        connection.close()
+    try:
+        result = pd.read_sql_query(
+            f'SELECT "ID", "AMOUNT_VALUE", "FLAG", "DATE_VALUE", "TIME_VALUE", '
+            f'"TS", "NAME", "UNICODE_NAME" FROM "{LOAD_TABLE}" ORDER BY "ID"',
+            engine,
+            coerce_float=False,
+            dtype_backend="pyarrow",
+        )
+        assert "pyarrow" in str(result["ID"].dtype)
+        assert "pyarrow" in str(result["AMOUNT_VALUE"].dtype)
+        assert "pyarrow" in str(result["NAME"].dtype)
+        row = result[result["ID"] == 1].iloc[0]
+        assert Decimal(str(row["AMOUNT_VALUE"])) == Decimal("12.50")
+        assert bool(row["FLAG"]) is True
+        assert (
+            row["DATE_VALUE"] == datetime.date(2024, 1, 2)
+            or str(row["DATE_VALUE"])[:10] == "2024-01-02"
+        )
+        assert (
+            row["TIME_VALUE"] == datetime.time(12, 34, 56)
+            or str(row["TIME_VALUE"]).startswith("12:34:56")
+        )
+        assert pd.Timestamp(row["TS"]) == pd.Timestamp("2024-01-02 03:04:05")
+        assert row["NAME"] == "alpha"
+        assert row["UNICODE_NAME"] == "żółw"
+    finally:
+        _drop_table(engine, LOAD_TABLE)
+
+
+def test_to_sql_pyarrow_backed_frame(engine: Engine) -> None:
+    pa = pytest.importorskip("pyarrow")
+    _drop_table(engine, TABLE_NAME)
+    frame = pd.DataFrame(
+        {
+            "id": pd.array([1, 2], dtype=pd.ArrowDtype(pa.int64())),
+            "name": pd.array(
+                ["alpha", "beta"], dtype=pd.ArrowDtype(pa.string())
+            ),
+            "amount": pd.array(
+                [Decimal("1.25"), Decimal("2.50")],
+                dtype=pd.ArrowDtype(pa.decimal128(10, 2)),
+            ),
+            "flag": pd.array(
+                [True, False], dtype=pd.ArrowDtype(pa.bool_())
+            ),
+            "event_ts": pd.array(
+                [
+                    pd.Timestamp("2024-01-01 10:00:00"),
+                    pd.Timestamp("2024-01-02 11:00:00"),
+                ],
+                dtype=pd.ArrowDtype(pa.timestamp("us")),
+            ),
+        }
+    )
+    try:
+        written = nzpy_extended.to_sql(
+            frame,
+            TABLE_NAME,
+            engine,
+            if_exists="replace",
+            dtype={
+                "id": BigInteger(),
+                "name": String(20),
+                "amount": Numeric(10, 2),
+                "flag": Boolean(),
+                "event_ts": DateTime(),
+            },
+        )
+        assert written == 2
+        result = pd.read_sql_query(
+            f'SELECT "ID", "NAME", "AMOUNT", "FLAG", "EVENT_TS" '
+            f'FROM "{TABLE_NAME}" ORDER BY "ID"',
+            engine,
+            coerce_float=False,
+            dtype_backend="pyarrow",
+        )
+        assert "pyarrow" in str(result["ID"].dtype)
+        assert "pyarrow" in str(result["NAME"].dtype)
+        assert result["ID"].tolist() == [1, 2]
+        assert result["NAME"].tolist() == ["alpha", "beta"]
+        assert Decimal(str(result["AMOUNT"].iloc[0])) == Decimal("1.25")
+        assert bool(result["FLAG"].iloc[0]) is True
+        assert pd.Timestamp(result["EVENT_TS"].iloc[0]) == pd.Timestamp(
+            "2024-01-01 10:00:00"
+        )
+    finally:
+        _drop_table(engine, TABLE_NAME)
 
 
 def test_load_dataframe_sync_with_missing_values(engine: Engine) -> None:
