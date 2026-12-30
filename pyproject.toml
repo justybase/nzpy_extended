@@ -97,6 +97,7 @@ include = [
     { path = "tests/test_pandas_*.py", format = "sdist" },
     { path = "tests/test_timetz_unit.py", format = "sdist" },
     { path = "tools/sqlalchemy_*.py", format = "sdist" },
+    { path = "tools/pandas_benchmark.py", format = "sdist" },
     { path = "examples/25_sqlalchemy_sync/*", format = "sdist" },
     { path = "examples/26_sqlalchemy_async/*", format = "sdist" },
     { path = "examples/28_pandas_sqlalchemy/*", format = "sdist" },

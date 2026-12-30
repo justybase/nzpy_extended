@@ -4,7 +4,27 @@ All notable changes to `nzpy_extended` are documented in this file.
 
 ## [Unreleased]
 
+## 0.10.0 - 2026-12-30
+
 ### Added
+
+- `load_dataframe()` now derives Netezza column types from pandas dtypes when
+  creating a table: nullable/numpy integers, floats, booleans, naive
+  datetimes, and text columns are mapped automatically, with `VARCHAR` vs
+  `NVARCHAR` lengths chosen from the actual values and the requested encoding.
+  A `dtype` mapping (or one type string) overrides individual columns, while
+  explicit `(name, type)` entries in `columns` take precedence.  Timezone-aware
+  datetime and timedelta columns are rejected with a clear error instead of
+  losing timezone or unit information.
+- `nzpy_extended.to_sql()` convenience wrapper around `DataFrame.to_sql()`:
+  defaults to `index=False` and the external-table bulk insert method while
+  accepting the usual pandas options (`schema`, `if_exists`, `index`,
+  `index_label`, `chunksize`, `dtype`, `method`).
+- `tools/pandas_benchmark.py` comparing row-by-row `to_sql()`, bulk
+  `nzpy_extended.to_sql()`, and `load_dataframe()` on a live appliance.
+- Expanded unit/live coverage for pandas dtype inference, Unicode/encoding
+  selection, `to_sql()` `if_exists` modes, `MultiIndex`, and a protocol
+  regression test for stale external-table result generators.
 
 - `ssl_target_host` connect parameter (async, sync and SQLAlchemy): the host
   name presented for TLS SNI and matched against the certificate instead of
@@ -33,6 +53,10 @@ All notable changes to `nzpy_extended` are documented in this file.
 - `numpy.float64` values now render as SQL numbers instead of
   `np.float64(...)`; numpy integers, booleans, floats, and datetimes no longer
   fall through to quoted text.
+- Finalizing a stale protocol result generator can no longer clear the
+  external-table authorization context of a newer statement; this fixes
+  `load_data()`/`to_sql()` on existing tables when a prior metadata query's
+  generator is garbage-collected during the external transfer.
 
 ### Security
 

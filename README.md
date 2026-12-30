@@ -190,27 +190,28 @@ pip install "nzpy_extended[pandas,sqlalchemy]"
 ```python
 import pandas as pd
 from sqlalchemy import create_engine
-from nzpy_extended import to_sql_method
+import nzpy_extended
 
 engine = create_engine(
     "netezza+nzpy_extended://user:password@host:5480/JUST_DATA"
 )
 frame = pd.read_sql_query("SELECT id, name FROM orders", engine)
-frame.to_sql(
+nzpy_extended.to_sql(
+    frame,
     "staging_orders",
     engine,
     if_exists="append",
-    index=False,
-    method=to_sql_method(),
 )
 ```
 
-`to_sql(index=True)` is supported: Netezza does not create indexes, so the
-dialect warns and skips the `CREATE INDEX` DDL. For bulk loading a DataFrame
-directly through the external-table protocol use
-`nzpy_extended.sync.load_dataframe()` or `await nzpy_extended.load_dataframe()`.
-See the [pandas guide](docs/pandas.md) for streaming reads, type handling, and
-limitations; a runnable example is in `examples/28_pandas_sqlalchemy/`.
+`nzpy_extended.to_sql()` defaults to `index=False` and the external-table bulk
+insert method; `DataFrame.to_sql(index=True)` is also supported (the dialect
+warns and skips index DDL). For bulk loading a DataFrame directly through the
+external-table protocol use `nzpy_extended.sync.load_dataframe()` or
+`await nzpy_extended.load_dataframe()`; missing tables are created with types
+inferred from pandas dtypes. See the [pandas guide](docs/pandas.md) for
+streaming reads, automatic type mapping, benchmarks, and limitations; a
+runnable example is in `examples/28_pandas_sqlalchemy/`.
 
 ### Bulk loading
 

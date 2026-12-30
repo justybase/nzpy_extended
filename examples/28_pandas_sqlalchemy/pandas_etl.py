@@ -46,7 +46,7 @@ def main() -> None:
         print('Install pandas first: pip install "nzpy_extended[pandas,sqlalchemy]"')
         return
 
-    from nzpy_extended import to_sql_method
+    import nzpy_extended
     import nzpy_extended.sync as nzpy_sync
 
     url = _url()
@@ -66,13 +66,6 @@ def main() -> None:
         }
     )
     table = "NZPY_PANDAS_EXAMPLE"
-    typed_columns = [
-        ("id", "BIGINT"),
-        ("name", "VARCHAR(50)"),
-        ("amount", "NUMERIC(12,2)"),
-        ("flag", "BOOLEAN"),
-        ("event_ts", "TIMESTAMP"),
-    ]
     engine = create_engine(url, pool_pre_ping=True)
     connection = nzpy_sync.connect(
         user=os.environ["NZ_DEV_USER"],
@@ -82,12 +75,12 @@ def main() -> None:
         database=os.environ["NZ_DEV_DATABASE"],
     )
     try:
-        # 1. Bulk-load a DataFrame through the external-table protocol.
+        # 1. Bulk-load a DataFrame through the external-table protocol; the
+        # table is created with types inferred from the pandas dtypes.
         loaded = nzpy_sync.load_dataframe(
             connection,
             frame,
             table,
-            columns=typed_columns,
             create_if_missing=True,
             temporary=False,
         )
@@ -103,13 +96,13 @@ def main() -> None:
         )
         print(result)
 
-        # 3. to_sql with the external-table insert method (pandas creates the
-        # target table; index=False avoids an extra index column).
-        frame.to_sql(
+        # 3. to_sql wrapper with the external-table insert method (pandas
+        # creates the target table; index defaults to False).
+        nzpy_extended.to_sql(
+            frame,
             "NZPY_PANDAS_TO_SQL",
             engine,
             if_exists="replace",
-            index=False,
             dtype={
                 "id": BigInteger(),
                 "name": String(50),
@@ -117,7 +110,6 @@ def main() -> None:
                 "flag": Boolean(),
                 "event_ts": DateTime(),
             },
-            method=to_sql_method(),
         )
 
         # 4. Stream large reads in chunks with a server-side cursor.

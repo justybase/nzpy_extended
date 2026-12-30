@@ -60,23 +60,32 @@ synchronous; for fully async pipelines use the asyncio connection API or
 
 ## Writing with `DataFrame.to_sql`
 
+Pandas' default `to_sql()` method inserts rows one by one through
+`executemany`.  For Netezza, the `nzpy_extended.to_sql()` wrapper sets the
+external-table method and `index=False` by default:
+
 ```python
 from sqlalchemy import BigInteger, String
+import nzpy_extended
 
-frame.to_sql(
+nzpy_extended.to_sql(
+    frame,
     "ORDERS",
     engine,
     if_exists="replace",
-    index=False,
     dtype={"ID": BigInteger(), "NAME": String(100)},
 )
 ```
 
+The wrapper accepts `schema`, `if_exists`, `index`, `index_label`, `chunksize`,
+`dtype`, and `method`.  `if_exists` supports `fail`, `replace`, `append`, and
+`delete_rows` through pandas; `MultiIndex` columns work with `index=True` and
+`index_label`.
+
 ### Bulk writes through `load_data()`
 
-Pandas' default `to_sql()` method inserts rows one by one through
-`executemany`.  For Netezza, pass `method=to_sql_method()` to stream each chunk
-through the external-table protocol instead:
+Pass `method=to_sql_method()` explicitly to `DataFrame.to_sql()` when calling
+pandas directly:
 
 ```python
 from nzpy_extended import to_sql_method
@@ -112,26 +121,14 @@ skipped like any other index.
 `load_dataframe()` is a thin wrapper around `load_data()` that selects the
 requested DataFrame columns in order, normalizes numpy/pandas values, maps
 pandas missing values (`NA`, `NaT`, `NaN`) to `NULL`, and streams rows without
-copying the whole DataFrame.
-
-Synchronous:
+copying the whole DataFrame.  When the table is missing it derives the column
+types from the pandas dtypes automatically:
 
 ```python
 import nzpy_extended.sync as nzpy
 
 connection = nzpy.connect(...)
-count = nzpy.load_dataframe(
-    connection,
-    frame,
-    "STAGING_ORDERS",
-    columns=[
-        ("id", "BIGINT"),
-        ("name", "VARCHAR(100)"),
-        ("amount", "NUMERIC(18,2)"),
-        ("event_ts", "TIMESTAMP"),
-    ],
-    temporary=True,
-)
+count = nzpy.load_dataframe(connection, frame, "STAGING_ORDERS")
 ```
 
 Asynchronous:
@@ -140,21 +137,60 @@ Asynchronous:
 import nzpy_extended as nzpy
 
 connection = await nzpy.connect(...)
-count = await nzpy.load_dataframe(
+count = await nzpy.load_dataframe(connection, frame, "STAGING_ORDERS")
+```
+
+`columns` defaults to the DataFrame columns in order.  Use `columns` to select
+or reorder columns; entries may be names (their types are inferred) or explicit
+`(name, type)` pairs.  `dtype` applies explicit types without changing the
+column list: either one type string for all selected columns or a
+`{column: type}` mapping.  Precedence is explicit `(name, type)` entry, then
+`dtype`, then inference from the pandas dtype.
+
+```python
+nzpy.load_dataframe(
     connection,
     frame,
     "STAGING_ORDERS",
-    columns=[("id", "BIGINT"), ("name", "VARCHAR(100)")],
+    columns=["id", "name", "amount", "event_ts"],
+    dtype={"id": "BIGINT", "name": "VARCHAR(100)"},
 )
 ```
 
-`columns` defaults to the DataFrame columns (as names).  With explicit
-`(name, type)` pairs the table is created when missing; with names only, the
-existing table catalog supplies types or `load_data()` infers them from the
-rows.  Column names must be valid Netezza identifiers; quote names that need
-special characters as described in the [bulk loading guide](load_data.md).
-Empty DataFrames follow `load_data()` rules: an explicit schema or an existing
-table is required, otherwise inference raises `ProgrammingError`.
+### Automatic type mapping
+
+| pandas dtype | Netezza type |
+|---|---|
+| `Int8`, `UInt8`/`UInt16` | `BYTEINT` (signed), `SMALLINT`/`INTEGER` (unsigned) |
+| `Int16`, `Int32`, `Int64` | `SMALLINT`, `INTEGER`, `BIGINT` |
+| `UInt32`, `UInt64` | `BIGINT`, `NUMERIC(20,0)` |
+| `Float32`, `Float64`/`float64` | `REAL`, `DOUBLE PRECISION` |
+| `bool`/`boolean` | `BOOLEAN` |
+| `datetime64` (naive) | `TIMESTAMP` |
+| string/object columns | `VARCHAR(n)` or `NVARCHAR(n)` based on values and encoding |
+| object columns with dates/decimals/numbers | corresponding `DATE`/`TIMESTAMP`/`NUMERIC`/integer type |
+
+For string/object columns, the helper scans the non-null values to choose a
+length and charset: latin-9-compatible text uses `VARCHAR(n)` (byte length) and
+text requiring characters outside latin-9 uses `NVARCHAR(n)` (character
+length, maximum 16 000).  When a DataFrame mixes both, `load_data()` selects
+the `INTERNAL` external-table encoding automatically.  An explicit `encoding`
+(`UTF8`, `LATIN9`, `INTERNAL`) is honoured: with `UTF8` all text columns become
+`NVARCHAR(n)`; with `LATIN9`, text outside latin-9 raises `DataError`.  Values
+exceeding `VARCHAR(64000)`/`NVARCHAR(16000)` raise `DataError` before any DDL
+is sent.  Object columns are inspected in full for inference; pass explicit
+`columns` with `(name, type)` pairs to skip value scanning for large frames.
+
+Timezone-aware datetime columns (and timezone-aware values inside object
+columns) are rejected with `DataError` because Netezza `TIMESTAMP` is naive;
+convert to UTC and drop `tzinfo` first.  Pandas `timedelta64` columns are also
+rejected for automatic `load_dataframe()` schema creation; convert them to a
+numeric representation (for example seconds or integer nanoseconds) and pass an
+explicit type if needed.
+
+Column names must be valid Netezza identifiers; quote names that need special
+characters as described in the [bulk loading guide](load_data.md).  Empty
+DataFrames create the table from their dtypes when missing and load zero rows.
 
 `load_dataframe()` is also available as `nzpy_extended.load_dataframe` for the
 async API and `nzpy_extended.sync.load_dataframe` for the sync API.
@@ -175,16 +211,34 @@ async API and `nzpy_extended.sync.load_dataframe` for the sync API.
 
 ## Limitations
 
-- `to_sql_method()` is synchronous only; pandas has no async `to_sql`.
+- `to_sql_method()` and `to_sql()` are synchronous only; pandas has no async
+  `to_sql`.  Use `load_dataframe()` with an async connection for bulk writes.
 - Netezza `CHAR`/`NCHAR` columns are blank-padded by the server; pandas returns
   the padded strings.
 - `DataFrame.to_sql()` maps pandas `timedelta64` columns to integer
   nanoseconds (with a pandas warning), matching pandas' generic SQLAlchemy
-  behavior.
-- `TIMESTAMP(timezone=True)` is rendered as plain `TIMESTAMP` because Netezza
-  rejects `TIMESTAMPTZ` as a column type.
-- Async engines can read/write through `load_dataframe()`; `to_sql_method()`
-  requires the synchronous engine.
+  behavior.  `load_dataframe()` rejects timedelta columns during automatic
+  schema creation.
+- `TIMESTAMP(timezone=True)` is rendered as plain `TIMESTAMP` by the SQLAlchemy
+  dialect because Netezza rejects `TIMESTAMPTZ` as a column type;
+  `load_dataframe()` rejects timezone-aware datetime columns instead of
+  silently dropping the zone.
+- Automatic `load_dataframe()` typing scans object/string columns to determine
+  their length and encoding.  Supply explicit `(name, type)` columns to skip
+  that scan.
+
+## Benchmark
+
+Compare the three write paths on a live appliance:
+
+```shell
+python tools/pandas_benchmark.py --rows 2000 --iterations 5
+```
+
+The script measures `DataFrame.to_sql()` (row-by-row `executemany`),
+`nzpy_extended.to_sql()` (external-table bulk insert), and
+`nzpy_extended.sync.load_dataframe()`, and prints JSON plus a summary table.
+Results depend on row count, network, and appliance load.
 
 ## Tests
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import warnings
 from collections.abc import Iterator
 from decimal import Decimal
 from typing import Any
@@ -32,7 +33,6 @@ from sqlalchemy.exc import SAWarning
 
 import nzpy_extended
 import nzpy_extended.sync as nzpy_sync
-from nzpy_extended.pandas_support import to_sql_method
 from nzpy_extended.sqlalchemy_dialect import NetezzaDialect
 
 registry.register(
@@ -117,14 +117,13 @@ def test_to_sql_helper_and_read_sql_roundtrip(engine: Engine) -> None:
         "event_ts": DateTime(),
     }
     try:
-        written = frame.to_sql(
+        written = nzpy_extended.to_sql(
+            frame,
             TABLE_NAME,
             engine,
             if_exists="replace",
-            index=False,
             dtype=dtype,
             chunksize=2,
-            method=to_sql_method(),
         )
         assert written == 3
 
@@ -201,6 +200,125 @@ def test_read_sql_chunks_with_server_side_cursor(engine: Engine) -> None:
         assert [len(chunk) for chunk in chunks] == [7, 7, 7, 4]
         ids = [int(value) for chunk in chunks for value in chunk["ID"]]
         assert ids == list(range(1, 26))
+    finally:
+        _drop_table(engine, LOAD_TABLE)
+
+
+def test_to_sql_if_exists_modes_and_multiindex(engine: Engine) -> None:
+    _drop_table(engine, TABLE_NAME)
+    frame = pd.DataFrame(
+        {"value": [1, 2]},
+        index=pd.MultiIndex.from_tuples(
+            [(1, "a"), (2, "b")], names=["k1", "k2"]
+        ),
+    )
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SAWarning)
+            written = nzpy_extended.to_sql(
+                frame,
+                TABLE_NAME,
+                engine,
+                if_exists="replace",
+                index=True,
+            )
+        assert written == 2
+        result = pd.read_sql_query(
+            f'SELECT "K1", "K2", "VALUE" FROM "{TABLE_NAME}" ORDER BY "K1"',
+            engine,
+        )
+        assert result["K1"].tolist() == [1, 2]
+        assert result["K2"].tolist() == ["a", "b"]
+
+        extra = pd.DataFrame({"K1": [3], "K2": ["c"], "VALUE": [3]})
+        assert nzpy_extended.to_sql(
+            extra, TABLE_NAME, engine, if_exists="append", index=False
+        ) == 1
+        result = pd.read_sql_query(
+            f'SELECT "K1", "VALUE" FROM "{TABLE_NAME}" ORDER BY "K1"',
+            engine,
+        )
+        assert result["K1"].tolist() == [1, 2, 3]
+
+        replacement = pd.DataFrame({"K1": [9], "K2": ["z"], "VALUE": [9]})
+        assert nzpy_extended.to_sql(
+            replacement,
+            TABLE_NAME,
+            engine,
+            if_exists="delete_rows",
+            index=False,
+        ) == 1
+        result = pd.read_sql_query(
+            f'SELECT "K1", "VALUE" FROM "{TABLE_NAME}"',
+            engine,
+        )
+        assert result["K1"].tolist() == [9]
+        with pytest.raises(ValueError, match="already exists"):
+            nzpy_extended.to_sql(
+                replacement, TABLE_NAME, engine, if_exists="fail", index=False
+            )
+    finally:
+        _drop_table(engine, TABLE_NAME)
+
+
+def test_load_dataframe_sync_auto_types_unicode_and_existing_table(
+    engine: Engine,
+) -> None:
+    _drop_table(engine, LOAD_TABLE)
+    frame = pd.DataFrame(
+        {
+            "id": pd.array([1, pd.NA], dtype="Int64"),
+            "amount": [1.5, float("nan")],
+            "flag": pd.array([True, pd.NA], dtype="boolean"),
+            "ts": pd.to_datetime(["2024-01-01 10:00:00", None]),
+            "name": ["alpha", None],
+            "unicode_name": ["żółw", None],
+        }
+    )
+    connection = nzpy_sync.connect(
+        user=os.environ["NZ_DEV_USER"],
+        password=os.environ["NZ_DEV_PASSWORD"],
+        host=os.environ["NZ_DEV_HOST"],
+        port=int(os.environ["NZ_DEV_PORT"]),
+        database=os.environ["NZ_DEV_DATABASE"],
+    )
+    try:
+        count = nzpy_sync.load_dataframe(connection, frame, LOAD_TABLE)
+        assert count == 2
+        extra = pd.DataFrame(
+            {
+                "id": pd.array([3], dtype="Int64"),
+                "amount": [3.5],
+                "flag": pd.array([False], dtype="boolean"),
+                "ts": pd.to_datetime(["2024-03-04 05:06:07"]),
+                "name": ["gamma"],
+                "unicode_name": ["żółć"],
+            }
+        )
+        assert nzpy_sync.load_dataframe(connection, extra, LOAD_TABLE) == 1
+    finally:
+        connection.close()
+    try:
+        result = pd.read_sql_query(
+            f'SELECT "ID", "AMOUNT", "FLAG", "TS", "NAME", "UNICODE_NAME" '
+            f'FROM "{LOAD_TABLE}" ORDER BY "ID"',
+            engine,
+            coerce_float=False,
+        )
+        assert len(result) == 3
+        assert result["ID"].isna().any()
+        assert sorted(int(value) for value in result["ID"].dropna()) == [1, 3]
+        row1 = result[result["ID"] == 1].iloc[0]
+        row3 = result[result["ID"] == 3].iloc[0]
+        assert row1["NAME"] == "alpha"
+        assert row1["UNICODE_NAME"] == "żółw"
+        assert row3["NAME"] == "gamma"
+        assert row3["UNICODE_NAME"] == "żółć"
+        assert not pd.isna(row1["AMOUNT"])
+        assert float(row1["AMOUNT"]) == 1.5
+        assert not pd.isna(row1["FLAG"])
+        assert bool(row1["FLAG"]) is True
+        assert pd.Timestamp(row1["TS"]) == pd.Timestamp("2024-01-01 10:00:00")
     finally:
         _drop_table(engine, LOAD_TABLE)
 

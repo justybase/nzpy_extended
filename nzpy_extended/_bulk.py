@@ -360,6 +360,11 @@ def _infer_column_type(values: list[Any], name: str) -> ColumnType:
                       not all(t.isascii() for t in texts))
 
 
+def infer_column_type(values: Sequence[Any], name: str) -> ColumnType:
+    """Infer one column type from its values (public wrapper for helpers)."""
+    return _infer_column_type(list(values), name)
+
+
 def _text_of(value: Any) -> str:
     value = coerce_scalar(value)
     if isinstance(value, bool):
@@ -889,5 +894,6 @@ __all__ = [
     "insert_sql",
     "parse_type",
     "requested_columns",
+    "infer_column_type",
     "resolve_encoding",
 ]
