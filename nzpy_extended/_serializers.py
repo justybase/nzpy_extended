@@ -46,6 +46,7 @@ from .types import (
     interval_recv_integer,
     interval_send_integer,
     null_send,
+    parse_timetz_text,
     timestamp_in,
     timestamp_send_integer,
     timestamptz_in,
@@ -117,6 +118,10 @@ def time_in(data: bytes, offset: int, length: int, *, encoding: str) -> time:
     minute = int(data[offset + 3 : offset + 5])
     sec = Decimal(data[offset + 6 : offset + length].decode(encoding))
     return time(hour, minute, int(sec), int((sec - int(sec)) * 1_000_000))
+
+
+def timetz_in(data: bytes, offset: int, length: int, *, encoding: str) -> time:
+    return parse_timetz_text(data[offset : offset + length].decode(encoding))
 
 
 def date_in(data: bytes, offset: int, length: int, *, encoding: str) -> date | str:
@@ -217,6 +222,7 @@ def build_pg_types(encoding: str) -> defaultdict[Any, Any]:
     _text_r = partial(text_recv, encoding=encoding)
     _date_r = partial(date_in, encoding=encoding)
     _time_r = partial(time_in, encoding=encoding)
+    _timetz_r = partial(timetz_in, encoding=encoding)
     _json_r = partial(json_in, encoding=encoding)
     _num_r = partial(numeric_in, encoding=encoding)
     _vec_r = partial(vector_in, encoding=encoding)
@@ -247,6 +253,7 @@ def build_pg_types(encoding: str) -> defaultdict[Any, Any]:
         1114: (FC_TEXT, timestamp_in),
         1184: (FC_TEXT, timestamptz_in),
         1186: (FC_TEXT, interval_recv_integer),
+        1266: (FC_TEXT, _timetz_r),
         1231: (FC_TEXT, _arr_txt),
         1700: (FC_TEXT, _num_r),
         2275: (FC_BINARY, _text_r),
@@ -347,6 +354,7 @@ __all__ = [
     "bool_recv",
     "json_in",
     "time_in",
+    "timetz_in",
     "date_in",
     "numeric_in",
     "numeric_out",

@@ -83,7 +83,7 @@ jobs:
         if: matrix.no-native == '1'
         run: |
           python -m pip install --upgrade pip
-          pip install scramp looseversion pytest pytest-asyncio pytest-timeout pytest-cov psutil
+          pip install scramp looseversion pytest pytest-asyncio pytest-timeout pytest-cov psutil "SQLAlchemy[asyncio]>=2.0.30,<2.1" "pandas>=2.2"
 
       - name: Run unit tests
         env:
@@ -149,13 +149,93 @@ jobs:
       - name: Install package and lint dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[lint]"
+          pip install -e ".[lint,sqlalchemy]"
 
       - name: mypy
         run: mypy nzpy_extended
 
       - name: pyright
         run: pyright --pythonpath "$(python -c 'import sys; print(sys.executable)')" nzpy_extended
+
+  sqlalchemy-matrix:
+    name: SQLAlchemy ${{ matrix.sqlalchemy }} compatibility
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sqlalchemy: "==2.0.30"
+          - sqlalchemy: ">=2.0.30,<2.1"
+          - sqlalchemy: ">=2.1,<2.2"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[test,alembic]"
+          pip install --force-reinstall "SQLAlchemy[asyncio]${{ matrix.sqlalchemy }}"
+
+      - name: Run SQLAlchemy unit tests
+        run: |
+          python -m pytest \
+            tests/test_sqlalchemy_dialect_unit.py \
+            tests/test_sqlalchemy_reflection_unit.py \
+            tests/test_sqlalchemy_async_dialect_unit.py \
+            tests/test_sqlalchemy_alembic_unit.py \
+            tests/test_pandas_support_unit.py \
+            -m unit -v --strict-config
+
+  pandas-matrix:
+    name: Pandas ${{ matrix.pandas }} compatibility
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pandas: ">=2.2,<3"
+          - pandas: ">=3,<4"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[test,alembic]"
+          pip install --force-reinstall "pandas${{ matrix.pandas }}"
+
+      - name: Run pandas unit tests
+        run: |
+          python -m pytest \
+            tests/test_pandas_support_unit.py \
+            tests/test_sqlalchemy_dialect_unit.py \
+            -m unit -v --strict-config
 
   import-smoke:
     name: Build and import smoke
@@ -203,6 +283,10 @@ jobs:
           assert _native._HAVE_NATIVE
           assert _native._native_ext.__name__ == 'nzpy_extended.rust_ext'
           assert nzpy_extended.__version__ != '0+unknown'
+          from importlib.metadata import entry_points
+          dialects = {ep.name for ep in entry_points(group='sqlalchemy.dialects')}
+          assert {'netezza', 'netezza.nzpy_extended',
+                  'netezza.async', 'netezza.nzpy_extended_async'} <= dialects
           "
 
       - name: Build and install sdist

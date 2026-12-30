@@ -11,6 +11,7 @@ from .core import Connection
 from .exceptions import (Warning, Error, InterfaceError, DatabaseError, DataError,
                          OperationalError, IntegrityError, InternalError,
                          ProgrammingError, NotSupportedError, ConnectionClosedError)
+from .pandas_support import load_dataframe_sync as load_dataframe
 from .types import (Date, Time, Timestamp, DateFromTicks, TimeFromTicks,
                     TimestampFromTicks, Binary, BINARY, STRING, NUMBER, DATETIME, ROWID)
 
@@ -25,6 +26,7 @@ class SyncCursor:
     def __init__(self, async_cursor: Any) -> None:
         self._cursor: Any = async_cursor
         self._timeout: float | None = None
+        self._last_rowcount: int | None = None
 
     @property
     def _c(self) -> Any:
@@ -44,10 +46,12 @@ class SyncCursor:
         if timeout is None:
             timeout = self._timeout
         runner.run(self._c.execute(sql, args, timeout=timeout))
+        self._last_rowcount = self._c.rowcount
         return self
 
     def executemany(self, sql: str, seq_of_args: list[Any]) -> SyncCursor:
         runner.run(self._c.executemany(sql, seq_of_args))
+        self._last_rowcount = self._c.rowcount
         return self
 
     def callproc(self, procname: str, parameters: list[Any] | None = None) -> list[Any] | None:
@@ -69,6 +73,13 @@ class SyncCursor:
 
     @property
     def rowcount(self) -> int:
+        if self._cursor is None:
+            # SQLAlchemy reads rowcount after it soft-closes a DML cursor.
+            # PEP 249 leaves the value after close unspecified; keeping the
+            # last value matches psycopg and avoids an error there.
+            if self._last_rowcount is None:
+                raise InterfaceError("Cursor is closed")
+            return self._last_rowcount
         return self._c.rowcount  # type: ignore[no-any-return]
 
     @property
@@ -203,7 +214,14 @@ class SyncConnection:
     def closed(self) -> bool:
         return self._conn is None
 
-    def cursor(self) -> SyncCursor:
+    def cursor(self, server_side: bool = False) -> SyncCursor:
+        """Return a cursor.
+
+        ``server_side`` is accepted for DB-API/SQLAlchemy compatibility.  The
+        driver already reads result rows lazily from the protocol generator, so
+        the same cursor implementation serves both cases.
+        """
+        _ = server_side
         if self._conn is None:
             raise ConnectionClosedError()
         c = SyncCursor(self._conn.cursor())
@@ -464,7 +482,7 @@ def load_data(
     )
 
 
-__all__ = ["SyncCursor", "SyncConnection", "connect", "load_data",
+__all__ = ["SyncCursor", "SyncConnection", "connect", "load_data", "load_dataframe",
            "apilevel", "threadsafety", "paramstyle", "Warning", "Error",
            "InterfaceError", "DatabaseError", "DataError", "OperationalError",
            "IntegrityError", "InternalError", "ProgrammingError", "NotSupportedError",

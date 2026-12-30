@@ -54,7 +54,7 @@ from .types import (
     j2date,
     time2struct,
     timestamp2struct,
-    timetz_out_timetzadt,
+    timetz_to_time,
 )
 from .utils import h_le_unpack, i_le_unpack, q_le_unpack
 
@@ -267,7 +267,11 @@ class DbosParser:
                 tupdesc.fixedFieldsSize,
                 tupdesc.numVaryingFields,
                 conn._char_varchar_encoding,
-                conn._client_encoding,
+                # National (NCHAR/NVARCHAR) fields travel as UTF-8 on the
+                # DBOS wire regardless of the session client_encoding;
+                # decoding them with a non-UTF-8 client encoding mojibakes
+                # non-ASCII text (verified live with client_encoding=latin1).
+                "utf-8",
             )
             tupdesc._native_decoder = decoder
         return decoder
@@ -484,7 +488,8 @@ class DbosParser:
                     cursize = h_le_unpack(data, offset)[0] - 2
                     key = bytes(mv[offset + 2: offset + cursize + 2])
                     def nchar_value() -> str:
-                        value = str(key, _text_codec(conn._client_encoding))
+                        # See _decoder(): national fields are UTF-8 on the wire.
+                        value = str(key, "utf-8")
                         if fldtype == NzTypeNChar:
                             value = value.rstrip("\x00").ljust(tupdesc.field_size[cur_field])
                         return value
@@ -581,7 +586,7 @@ class DbosParser:
                         tupdesc,
                         cur_field,
                         key,
-                        lambda t=timetz_time, z=timetz_zone: timetz_out_timetzadt(t, z),
+                        lambda t=timetz_time, z=timetz_zone: timetz_to_time(t, z),
                     ))
                 elif fldtype == NzTypeTimestamp:
                     fldlen = tupdesc.field_size[cur_field]

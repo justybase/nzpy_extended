@@ -141,7 +141,7 @@ async def test_numeric_type(con_native, native_mode, sql, expected_str):
     (
         "SELECT '12:00:00-12'::TIMETZ "
         "FROM JUST_DATA..DIMACCOUNT LIMIT 1",
-        str,
+        datetime.time,
     ),
     ("SELECT '2024-12-11 14:30:00'::TIMESTAMP", datetime.datetime),
     ("SELECT '2000-01-01 00:00:00'::TIMESTAMP", datetime.datetime),

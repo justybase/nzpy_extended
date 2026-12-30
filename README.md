@@ -133,6 +133,85 @@ The async API provides `commit()` and `rollback()` on the connection. For
 transaction semantics and DB-API differences, see the
 [PEP 249 notes](docs/pep249_compliance.md).
 
+### SQLAlchemy
+
+Install the optional extra and use the `netezza` dialect. It requires
+SQLAlchemy 2.0.30 or newer in the 2.0.x series:
+
+```shell
+pip install "nzpy_extended[sqlalchemy]"
+```
+
+```python
+from sqlalchemy import create_engine, text
+
+engine = create_engine(
+    "netezza+nzpy_extended://user:password@host:5480/JUST_DATA"
+)
+with engine.connect() as conn:
+    print(conn.execute(text("SELECT 1")).scalar())
+```
+
+The dialect supports SQLAlchemy Core, transactions, sequences, pooling,
+`pool_pre_ping`, `Inspector` reflection / `Table(autoload_with=...)`, ORM
+`Session`/`DeclarativeBase`, and Netezza `DISTRIBUTE ON` / `ORGANIZE ON`
+table options. See the [SQLAlchemy guide](docs/sqlalchemy.md) for type
+mapping, reflection, URL options, and current limitations.
+
+A native asyncio dialect is available as
+`netezza+nzpy_extended_async://` (or `netezza+async://`):
+
+```python
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+
+engine = create_async_engine(
+    "netezza+nzpy_extended_async://user:password@host:5480/JUST_DATA"
+)
+
+async with engine.connect() as conn:
+    print((await conn.execute(text("SELECT 1"))).scalar())
+```
+
+See the [ORM guide](docs/sqlalchemy_orm.md),
+[native asyncio guide](docs/sqlalchemy_async.md), and
+[Alembic guide](docs/sqlalchemy_alembic.md). Runnable examples live in
+`examples/25_sqlalchemy_sync/`, `examples/26_sqlalchemy_async/`, and
+`examples/27_alembic/`.
+
+### Pandas
+
+Install the optional pandas support along with SQLAlchemy:
+
+```shell
+pip install "nzpy_extended[pandas,sqlalchemy]"
+```
+
+```python
+import pandas as pd
+from sqlalchemy import create_engine
+from nzpy_extended import to_sql_method
+
+engine = create_engine(
+    "netezza+nzpy_extended://user:password@host:5480/JUST_DATA"
+)
+frame = pd.read_sql_query("SELECT id, name FROM orders", engine)
+frame.to_sql(
+    "staging_orders",
+    engine,
+    if_exists="append",
+    index=False,
+    method=to_sql_method(),
+)
+```
+
+`to_sql(index=True)` is supported: Netezza does not create indexes, so the
+dialect warns and skips the `CREATE INDEX` DDL. For bulk loading a DataFrame
+directly through the external-table protocol use
+`nzpy_extended.sync.load_dataframe()` or `await nzpy_extended.load_dataframe()`.
+See the [pandas guide](docs/pandas.md) for streaming reads, type handling, and
+limitations; a runnable example is in `examples/28_pandas_sqlalchemy/`.
+
 ### Bulk loading
 
 Use `load_data()` for iterable or async-iterable rows, and `load_csv()` for
@@ -164,6 +243,11 @@ validation, streaming behavior, and error handling.
 |---|---|
 | [Async API](docs/async_api.md) | Async connection, cursor, SSL, and API limitations |
 | [Sync API](docs/sync_api.md) | Synchronous DB-API connection and cursor reference |
+| [SQLAlchemy](docs/sqlalchemy.md) | Core dialect, reflection, type mapping, DDL options, and limitations |
+| [SQLAlchemy ORM](docs/sqlalchemy_orm.md) | Declarative models, sequences, relationships, and reflected mappings |
+| [SQLAlchemy asyncio](docs/sqlalchemy_async.md) | Native async engine, `AsyncSession`, reflection, pooling, and limitations |
+| [SQLAlchemy Alembic](docs/sqlalchemy_alembic.md) | Migrations, autogenerate, DDL restrictions, and limitations |
+| [Pandas and NumPy](docs/pandas.md) | `read_sql`, `to_sql`, DataFrame bulk loading, streaming, and type handling |
 | [Migrating from pyodbc](docs/pyodbc_migration.md) | Drop-in migration guide: type mapping, connection strings, transactions, and known ODBC defects |
 | [Large-read benchmark](docs/large_read_benchmark.md) | pyodbc vs native vs pure Python on a 400 000-row read: appliance-vs-client split, CPU, memory, width and thread scaling |
 | [PEP 249 compliance](docs/pep249_compliance.md) | Supported behavior and known deviations |

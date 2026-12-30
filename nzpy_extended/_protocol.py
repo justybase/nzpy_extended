@@ -11,14 +11,11 @@
 from __future__ import annotations
 
 import asyncio
-import os
-import stat
 import time
 from collections.abc import AsyncGenerator
 from typing import TYPE_CHECKING, Any, cast
 
 from ._errors import error_from_response
-from ._extab import check_remote_path
 from .exceptions import (
     ConnectionClosedError,
     DataError,
@@ -73,6 +70,20 @@ from . import _native
 
 # Command tag of a statement ignored inside an aborted transaction block.
 ABORT_STATE_TAG = b"*ABORT STATE*"
+
+
+async def _finish_external_statement(conn: Any) -> None:
+    """Close/delete any pending unload and clear the statement's authorization."""
+    extab = getattr(conn, "_extab", None)
+    if extab is None:
+        return
+    try:
+        await extab.finish_statement()
+    except Exception as exc:
+        log = getattr(conn, "log", None)
+        if log is not None:
+            log.debug("Error cleaning up external-table state: %s", exc, exc_info=True)
+
 
 # Every message type the result reader understands (plus NUL padding).
 RESULT_MESSAGE_CODES = frozenset({
@@ -476,6 +487,11 @@ class ProtocolHandler:
         Value errors are not framing faults; handlers defer those.
         """
         conn = self._conn
+        # Remember the statement's authorization context.  A stale generator
+        # from an earlier statement may be finalized by the garbage collector
+        # while a new statement is already running; it must not clear the new
+        # statement's context (that would reject a legitimate EXTERNAL load).
+        context = getattr(conn, "_extab_context", None)
         try:
             async for state in self._read_result_frames(cursor):
                 yield state
@@ -483,13 +499,14 @@ class ProtocolHandler:
             conn.log.warning("Protocol framing error; closing connection")
             await conn.close()
             raise
+        finally:
+            if getattr(conn, "_extab_context", None) is context:
+                await _finish_external_statement(conn)
 
     async def _read_result_frames(self, cursor: Cursor) -> AsyncGenerator[str, None]:
         conn = self._conn
         stream = conn._stream
         assert stream is not None
-        fname = None
-        fh = None
         conn._cached_header = None
         last_loop_yield = time.monotonic()
 
@@ -529,6 +546,7 @@ class ProtocolHandler:
                 yield "COMMAND_COMPLETE"
                 continue
             if response == READY_FOR_QUERY:
+                await _finish_external_statement(conn)
                 conn._dirty_socket = False
                 conn._frame_in_progress = False
                 conn._active_generator = None
@@ -536,6 +554,7 @@ class ProtocolHandler:
                 yield "READY_FOR_QUERY"
                 return
             if response == b"L":
+                await _finish_external_statement(conn)
                 conn._dirty_socket = False
                 conn._frame_in_progress = False
                 conn._active_generator = None
@@ -658,44 +677,25 @@ class ProtocolHandler:
                 length = i_unpack(await conn._read(4))[0]
                 fnameBuf = await conn._read(length)
                 fname = str(fnameBuf, conn._client_encoding)
-                fh = None
-                try:
-                    check_remote_path(conn, fname)
-                    stat_result = (
-                        await asyncio.to_thread(os.stat, fname)
-                        if os.path.exists(fname)
-                        else None
-                    )
-                    is_fifo = stat.S_ISFIFO(stat_result.st_mode) if stat_result else False
-                    if is_fifo:
-                        fh = await asyncio.to_thread(open, fname, "wb")
-                    else:
-                        fh = await asyncio.to_thread(open, fname, "wb+")  # type: ignore[arg-type]
-                    conn.log.debug("Successfully opened file: %s", fname)
-                except OSError as exc:
-                    # Refused or unopenable: the data that follows is read and
-                    # discarded so the session stays in sync, and the statement fails.
-                    conn.log.warning("Not writing external table file %r: %s", fname, exc)
-                    if conn.error is None:
-                        conn.error = OperationalError(
-                            f"external table file {fname!r} was not written: {exc}")
-                await conn._write(bytearray(i_pack(0)))
-                await conn._flush()
+                await conn._extab.open_unload(fname)
+                continue
 
             if response == b"U":
-                # With no open file the blocks are read and discarded.
-                await conn._extab.receiveAndWriteDatatoExternal(fname, fh)
-                fh = None
+                await conn._extab.receive_pending_export()
                 yield "EXTAB_DATA"
+                continue
 
             if response == b"l":
                 await conn._extab.xferTable()
                 yield "EXTAB_IMPORT"
+                continue
 
             if response == b"x":
                 await conn._read(4)
+                await conn._extab.cleanup_pending_export()
                 conn.log.warning("Error operation cancel")
                 yield "EXTAB_CANCEL"
+                continue
 
             if response == b"e":
                 length = i_unpack(await conn._read(4))[0]
@@ -746,6 +746,9 @@ class ProtocolHandler:
         conn = self._conn
         assert conn._stream is not None
         conn.log.debug("Draining dirty socket stream...")
+        # The abandoned statement's unload file (if any) must not survive the
+        # drain, and its authorization must not be reused by stray messages.
+        await _finish_external_statement(conn)
 
         deadline = asyncio.get_event_loop().time() + 2.0
 
@@ -796,6 +799,7 @@ class ProtocolHandler:
                 conn.log.debug("Drain read msg code: %s", response)
 
                 if response in (READY_FOR_QUERY, b"L"):
+                    await _finish_external_statement(conn)
                     conn.status = CONN_EXECUTING
                     conn._dirty_socket = False
                     conn.log.debug("Socket successfully drained to READY_FOR_QUERY.")

@@ -27,12 +27,12 @@ pub fn interval(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
     cached(py, &INTERVAL, "nzpy_extended.types", "Interval")
 }
 
-/// `nzpy_extended.types.timetz_out_timetzadt`.
+/// `nzpy_extended.types.timetz_to_time`.
 pub fn timetz_out(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
     cached(
         py,
         &TIMETZ_OUT,
         "nzpy_extended.types",
-        "timetz_out_timetzadt",
+        "timetz_to_time",
     )
 }

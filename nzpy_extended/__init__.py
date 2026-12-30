@@ -19,6 +19,10 @@ from nzpy_extended.core import (ArrayContentNotHomogenousError,
 from nzpy_extended.csv_import import load_csv as load_csv
 from nzpy_extended.pool import AsyncNullPool, NullPool, NzPool, SyncPool
 from nzpy_extended._metadata_api import ConnectionMetadataProvider
+from nzpy_extended.pandas_support import (
+    load_dataframe_async as load_dataframe,
+    to_sql_method,
+)
 
 from . import sync
 
@@ -110,7 +114,7 @@ __all__ = [
     "Timestamp", "TimestampFromTicks", "BINARY", "Interval", "PGEnum", "PGJson", "PGJsonb",
     "PGTsvector", "PGText", "PGVarchar",
     "NzPool", "SyncPool", "NullPool", "AsyncNullPool",
-    "sync", "load_data", "load_csv",
+    "sync", "load_data", "load_csv", "load_dataframe", "to_sql_method",
     "ConnectionMetadataProvider",
     "DEFAULT_BUFFER_SIZE",
 ]

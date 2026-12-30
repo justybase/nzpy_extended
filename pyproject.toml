@@ -46,6 +46,24 @@ test = [
     "pytest-timeout",
     "pytest-cov",
     "psutil",
+    "SQLAlchemy[asyncio]>=2.0.30,<2.2",
+    "alembic>=1.13,<2",
+    "pandas>=2.2",
+]
+# Optional SQLAlchemy 2.0 integration (sync and native asyncio). The dialect is
+# imported lazily, so the driver keeps working without SQLAlchemy installed.
+sqlalchemy = [
+    "SQLAlchemy[asyncio]>=2.0.30,<2.2",
+]
+# Optional Alembic migrations for the Netezza dialect.
+alembic = [
+    "SQLAlchemy[asyncio]>=2.0.30,<2.2",
+    "alembic>=1.13,<2",
+]
+# Optional pandas/NumPy helpers. The driver imports neither package itself;
+# pandas pulls in NumPy as its own dependency.
+pandas = [
+    "pandas>=2.2",
 ]
 # Differential comparison against the vendor ODBC stack. Requires the
 # proprietary Netezza ODBC driver ("NetezzaSQL") to be installed on the host;
@@ -58,11 +76,34 @@ lint = [
     "pyright>=1.1",
 ]
 
+[project.entry-points."sqlalchemy.dialects"]
+"netezza.nzpy_extended" = "nzpy_extended.sqlalchemy_dialect:NetezzaDialect"
+"netezza" = "nzpy_extended.sqlalchemy_dialect:NetezzaDialect"
+"netezza.nzpy_extended_async" = "nzpy_extended.sqlalchemy_dialect:NetezzaAsyncDialect"
+"netezza.async" = "nzpy_extended.sqlalchemy_dialect:NetezzaAsyncDialect"
+
+[project.entry-points."alembic.plugins"]
+"netezza" = "nzpy_extended.sqlalchemy_dialect.alembic_plugin"
+
 [tool.maturin]
 python-source = "."
 module-name = "nzpy_extended.rust_ext"
 manifest-path = "rust/Cargo.toml"
 features = ["extension-module"]
+include = [
+    { path = "docs/*.md", format = "sdist" },
+    { path = "CHANGELOG.md", format = "sdist" },
+    { path = "tests/test_sqlalchemy_*.py", format = "sdist" },
+    { path = "tests/test_pandas_*.py", format = "sdist" },
+    { path = "tests/test_timetz_unit.py", format = "sdist" },
+    { path = "tools/sqlalchemy_*.py", format = "sdist" },
+    { path = "examples/25_sqlalchemy_sync/*", format = "sdist" },
+    { path = "examples/26_sqlalchemy_async/*", format = "sdist" },
+    { path = "examples/28_pandas_sqlalchemy/*", format = "sdist" },
+    { path = "examples/27_alembic/*", format = "sdist" },
+    { path = "examples/27_alembic/migrations/*", format = "sdist" },
+    { path = "examples/27_alembic/migrations/versions/*", format = "sdist" },
+]
 
 [tool.mypy]
 python_version = "3.11"

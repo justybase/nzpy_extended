@@ -22,7 +22,11 @@ from warnings import warn
 import nzpy_extended
 
 from . import _bulk, handshake
-from ._extab import statement_file_literals
+from ._extab import (
+    ExternalTableAnalysis,
+    ExternalTableContext,
+    analyze_external_sql,
+)
 from ._constants import DEFAULT_BUFFER_SIZE, DEFAULT_HANDSHAKE_TIMEOUT
 from .buffered_stream import NzBufferedStream
 
@@ -143,6 +147,7 @@ class Connection:
     error: Any
     _ext_table_source: Any
     _ext_table_failure: BaseException | None
+    _extab_pending_export: Any
     command_generation: int
     _char_varchar_encoding: str
     _client_encoding: str
@@ -217,6 +222,20 @@ class Connection:
 
     def __del__(self) -> None:
         try:
+            pending = getattr(self, '_extab_pending_export', None)
+            if pending is not None:
+                self._extab_pending_export = None
+                try:
+                    if getattr(pending, 'fh', None) is not None:
+                        pending.fh.close()
+                except Exception:
+                    pass
+                if getattr(pending, 'created', False) and getattr(pending, 'fname', None):
+                    try:
+                        if os.path.isfile(pending.fname) and not os.path.islink(pending.fname):
+                            os.remove(pending.fname)
+                    except Exception:
+                        pass
             usock = getattr(self, '_usock', None)
             if usock is not None:
                 log = getattr(self, 'log', logging.getLogger("nzpy_extended"))
@@ -260,6 +279,8 @@ class Connection:
         self._ext_table_source = None
         self._ext_table_failure = None
         self._extab_paths: frozenset[str] = frozenset()
+        self._extab_context = ExternalTableContext.none()
+        self._extab_pending_export = None
         self.command_generation = 0
         self._buffer_size = DEFAULT_BUFFER_SIZE
         # Task that currently owns the wire; see ``_operation``.
@@ -638,6 +659,12 @@ class Connection:
 
     async def close(self) -> None:
         self._closed = True
+        extab = getattr(self, '_extab', None)
+        if extab is not None:
+            try:
+                await extab.finish_statement()
+            except Exception as exc:
+                self.log.debug("Error cleaning external-table state during close: %s", exc)
         if getattr(self, '_usock', None) is None:
             return
 
@@ -993,6 +1020,11 @@ class Connection:
             old_cursor._discarded = True
         if active_gen is not None:
             await self.drain_protocol_generator(active_gen)
+        extab = getattr(self, '_extab', None)
+        if extab is not None:
+            # An abandoned statement must not keep an unload file open while
+            # the next statement resets its authorization window.
+            await extab.finish_statement()
         if old_cursor is not None:
             old_cursor.cached_rows.clear()
             old_cursor.generator = None
@@ -1033,7 +1065,11 @@ class Connection:
         query_bytes = query.encode('utf8')
         buf.extend(query_bytes + NULL_BYTE)
         # The only client files the server may request for this statement.
-        self._extab_paths = statement_file_literals(query)
+        analysis = analyze_external_sql(query)
+        self._extab_context = ExternalTableContext(analysis)
+        self._extab_paths = frozenset(
+            (*analysis.load_paths, *analysis.unload_paths, *analysis.log_directories)
+        )
         # From here on a response is owed: an interrupted read must drain it.
         self._dirty_socket = True
         # A cancel during the write leaves a partial query on the wire.

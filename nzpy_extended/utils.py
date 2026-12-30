@@ -8,6 +8,7 @@ from struct import Struct
 from typing import Any
 from uuid import UUID
 
+from ._scalars import coerce_scalar
 from .exceptions import (DataError, InterfaceError, NotSupportedError, ProgrammingError,
                          ArrayDimensionsNotConsistentError)
 
@@ -237,6 +238,7 @@ def convert_paramstyle(style: str, query: str) -> tuple[str, Callable[[object], 
 
 
 def _sql_literal(value: object) -> str:
+    value = coerce_scalar(value)
     if value is None:
         return "NULL"
     if isinstance(value, bool):

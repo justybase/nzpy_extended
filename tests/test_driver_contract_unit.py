@@ -129,6 +129,18 @@ def test_closed_connection_raises_dbapi_error(method):
         getattr(c, method)()
 
 
+def test_sync_cursor_accepts_server_side_keyword():
+    class FakeAsyncConnection:
+        def cursor(self):
+            return MagicMock()
+
+    connection = sync.SyncConnection(FakeAsyncConnection())
+    cursor = connection.cursor(server_side=True)
+    assert isinstance(cursor, sync.SyncCursor)
+    # SQLAlchemy's regular no-argument path keeps working as well.
+    assert isinstance(connection.cursor(), sync.SyncCursor)
+
+
 @pytest.mark.parametrize('method', ['fetchone', 'fetchmany', 'fetchall', 'nextset'])
 def test_closed_cursor_raises_dbapi_error(method):
     c = sync.SyncCursor(None)

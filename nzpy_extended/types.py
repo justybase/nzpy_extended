@@ -744,6 +744,49 @@ def EncodeTimeSpan(tm: list[int], fsec: float) -> str:
     return result
 
 
+def timetz_to_time(timetz_time: int, timetz_zone: int) -> time:
+    """Convert wire TIMETZ fields to :class:`datetime.time` with tzinfo.
+
+    ``timetz_zone`` is stored as seconds west of UTC (PostgreSQL style), so
+    the displayed/UTC offset is its negation.
+    """
+    time_val = int(timetz_time / 1000000)
+    fusec = timetz_time % 1000000
+    hour = int(time_val / 3600)
+    time_val %= 3600
+    minute = int(time_val / 60)
+    second = time_val % 60
+    tz = Timezone(Timedelta(seconds=-timetz_zone))
+    return time(hour, minute, second, fusec, tzinfo=tz)
+
+
+def parse_timetz_text(value: str) -> time:
+    """Parse a TIMETZ text value such as ``12:34:56.5+11:15`` to ``time``."""
+    import re
+
+    match = re.fullmatch(
+        r"(\d{1,2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?"
+        r"(?:([+-])(\d{1,2})(?::?(\d{2}))?)?",
+        value.strip(),
+    )
+    if match is None:
+        raise ValueError(f"invalid TIMETZ value: {value!r}")
+    hour = int(match.group(1))
+    minute = int(match.group(2))
+    second = int(match.group(3))
+    fraction = match.group(4) or ""
+    microsecond = int(fraction.ljust(6, "0")) if fraction else 0
+    sign = match.group(5)
+    if sign is None:
+        tzinfo = None
+    else:
+        offset_seconds = int(match.group(6)) * 3600 + int(match.group(7) or 0) * 60
+        if sign == "-":
+            offset_seconds = -offset_seconds
+        tzinfo = Timezone(Timedelta(seconds=offset_seconds))
+    return time(hour, minute, second, microsecond, tzinfo=tzinfo)
+
+
 def timetz_out_timetzadt(timetz_time: int, timetz_zone: int) -> str:
     tm: list[int] = []
 
@@ -834,7 +877,8 @@ __all__ = [
     "OID_TIMETZ", "OID_NCHAR", "OID_NVARCHAR",
     "NZ_TYPE_NUMERIC",
     "date2j", "j2date", "time2struct", "timestamp2struct",
-    "timetz_out_timetzadt", "EncodeTimeOnly", "EncodeTimeSpan",
+    "timetz_out_timetzadt", "timetz_to_time", "parse_timetz_text",
+    "EncodeTimeOnly", "EncodeTimeSpan",
     "IntervalToText", "interval2tm",
     "decimalToBinary",
 ]

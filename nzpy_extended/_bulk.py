@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
+from ._scalars import coerce_scalar, is_missing_scalar
 from .exceptions import DataError, ProgrammingError
 
 NULL_MARKER = "\\N"
@@ -250,6 +251,7 @@ def _decimal_shape(value: Decimal) -> tuple[int, int]:
 
 
 def _classify(value: Any) -> str:
+    value = coerce_scalar(value)
     if isinstance(value, bool):
         return "bool"
     if isinstance(value, int):
@@ -315,7 +317,9 @@ def _infer_string_column(values: list[str]) -> ColumnType:
 
 
 def _infer_column_type(values: list[Any], name: str) -> ColumnType:
-    non_null = [v for v in values if v is not None]
+    non_null: list[Any] = [
+        coerce_scalar(v) for v in values if not is_missing_scalar(v)
+    ]
     if not non_null:
         return _text_type(DEFAULT_TEXT_LENGTH, DEFAULT_TEXT_LENGTH, False)
     kinds = {_classify(v) for v in non_null}
@@ -357,6 +361,7 @@ def _infer_column_type(values: list[Any], name: str) -> ColumnType:
 
 
 def _text_of(value: Any) -> str:
+    value = coerce_scalar(value)
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, float):
@@ -837,6 +842,7 @@ class RowRenderer:
             raise DataError(f"load_data: row {number}: {exc}") from None
         fields: list[str] = []
         for column, convert, value in zip(self.columns, self._converters, values):
+            value = coerce_scalar(value)
             if value is None:
                 fields.append(NULL_MARKER)
                 continue

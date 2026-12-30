@@ -13,10 +13,82 @@ All notable changes to `nzpy_extended` are documented in this file.
   dedicated form of the `ssl` dict's `server_hostname` entry (which it
   overrides when both are given); dialing still uses `host`. Mirrors the
   .NET (1.14.0), Rust and Node drivers' `SslTargetHost`/`sslTargetHost`.
+- Pandas/NumPy support: `numpy` scalars and pandas `NA`/`NaT` are normalized
+  before SQL literal rendering and `load_data()` row rendering; new
+  `load_dataframe()` helpers for sync and async connections bulk-load
+  DataFrames through the external-table protocol, and `to_sql_method()` wires
+  `DataFrame.to_sql()` into the same path. The optional `pandas` extra installs
+  pandas (neither pandas nor numpy is imported by the driver).
+- Synchronous SQLAlchemy server-side cursors (`supports_server_side_cursors`):
+  `Connection.execution_options(stream_results=True)`, `Connection.stream()`,
+  `yield_per()`, and `pandas.read_sql(..., chunksize=...)` on a streaming
+  connection now fetch rows lazily instead of buffering the full result.
+
+### Fixed
+
+- SQLAlchemy no longer sends `CREATE INDEX` / `DROP INDEX` to Netezza, which
+  rejects SQL indexes. The dialect skips the statement with an `SAWarning`, so
+  `DataFrame.to_sql()` with its default `index=True` succeeds; pass
+  `index=False` to avoid the extra column and warning.
+- `numpy.float64` values now render as SQL numbers instead of
+  `np.float64(...)`; numpy integers, booleans, floats, and datetimes no longer
+  fall through to quoted text.
+
+### Security
+
+- External-table transfer hardening: the driver now parses the sent SQL
+  statement (skipping strings, quoted identifiers, dollar quotes, line
+  comments and nested block comments; unterminated statements fail closed) and
+  binds load/unload/log authorization to the construct direction and declared
+  literals. Repeated load/unload requests, repeated or more than three log
+  files per statement, and log transfers without a declared matching `LOGDIR`
+  are refused; log names/types are validated, existing logs get `.2`/`.3`
+  suffixes, and pending unload streams are closed with newly created files
+  removed at statement end, error, cancel and connection close.
+
+## 0.9.7 - 2026-12-11
+
+### Added
+
+- Alembic support for the Netezza dialect (`nzpy_extended[alembic]`), including
+  sync and async environment templates, examples, and live migration tests.
+- Batched multi-object reflection (`get_multi_*`) and `DISTRIBUTE ON RANDOM`
+  reflection/round-trip support.
+- Async streaming results, native-connection access via
+  `get_driver_connection()`, and concurrent-session hardening for the asyncio
+  dialect.
+- SQLAlchemy examples (sync, async, Alembic) and a runnable Core/ORM/async
+  benchmark script.
+
+### Changed
+
+- `TIMETZ` values are returned as `datetime.time` with `tzinfo` by the native
+  and pure-Python decoders, and by the SQLAlchemy `TIMETZ` type.
+- National-character (NCHAR/NVARCHAR) DBOS fields are decoded as UTF-8
+  regardless of a non-UTF-8 `client_encoding` setting, matching the wire
+  format; plain CHAR/VARCHAR keep the database charset decoding.
 
 ## 0.9.6 - 2026-12-11
 
 ### Added
+
+- SQLAlchemy 2.0 dialect for the synchronous driver, published under the
+  `netezza.nzpy_extended` and `netezza` entry points. It covers Core,
+  transactions, client-side sequences (`NEXT VALUE FOR`), ORM `Session` and
+  declarative mappings, SQLAlchemy pooling and `pool_pre_ping`,
+  Netezza-specific types, and `DISTRIBUTE ON` / `ORGANIZE ON` table options.
+  `Inspector` reflection and `Table(autoload_with=...)` cover schemas, tables,
+  external tables, views, materialized views, columns, keys, comments,
+  sequences, and DDL options. Netezza's lack of `SAVEPOINT` and blank-padded
+  `CHAR`/`NCHAR` values are modelled explicitly. SQLAlchemy is an optional
+  extra (SQLAlchemy 2.0.30 or newer in the 2.0.x series). See
+  `docs/sqlalchemy.md`, `docs/sqlalchemy_orm.md`, and
+  `docs/sqlalchemy_async.md`.
+- Native asyncio SQLAlchemy dialect (`netezza+nzpy_extended_async://` and
+  `netezza+async://`) using SQLAlchemy's `AsyncAdapt_dbapi_*` bridge and
+  `AsyncAdaptedQueuePool`. It supports async Core, `AsyncSession`,
+  `run_sync`-based reflection, transactions, pool reuse/pre-ping, and the same
+  ORM/sequence semantics as the synchronous dialect.
 
 - `examples/23_airflow_pandas_etl/`: a finance/banking ETL project that reads
   XLSX reference data with `xlspy` and transaction CSV data with pandas,
